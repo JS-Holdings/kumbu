@@ -225,6 +225,10 @@ type Checkpoints interface {
   - `""` → local socket / `DOCKER_HOST`
   - `ssh://user@host` → `connhelper` (recommended for remote; no open port)
   - `tcp://host:2376` + TLS block
+- **v0.1 implementation note:** the client is a minimal hand-rolled Engine API
+  client (stdlib HTTP over the unix socket or plain `tcp://`; the four
+  endpoints kumbu needs), keeping the build dependency-free. The official SDK
+  (`connhelper` for `ssh://`, TLS) replaces it with multi-host support in v0.2.
 - On `Run`: `Ping`, subscribe to **events first**, then `ContainerList` — so a
   container starting during startup is never missed.
 - Per container: inspect once (TTY? labels? name? image?), resolve identity,

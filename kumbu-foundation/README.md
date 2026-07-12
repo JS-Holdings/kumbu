@@ -1,18 +1,29 @@
-# kumbu — foundation implementation
+# kumbu — v0.1 implementation
 
-Clean, dependency-free Go foundations from DESIGN.md/QUERY.md/STORAGE.md:
+The full v0.1 pipeline from DESIGN.md/QUERY.md/STORAGE.md:
 
-- `internal/query`  — kq lexer/parser + portable AST + time parsing (QUERY.md)
-- `internal/store`  — Backend interface, capabilities, driver registry (STORAGE.md)
-- `internal/store/memory` — in-memory Backend that executes the AST (dev/tests/demo)
+- `internal/identity` — stable app-key resolver (the continuity feature)
+- `internal/query`    — kq lexer/parser + portable AST + time parsing (QUERY.md)
+- `internal/store`    — Backend interface, capabilities, registry, in-memory matcher (STORAGE.md)
+- `internal/store/memory`    — in-memory Backend (dev/tests/demo)
+- `internal/store/sqlite`    — default backend: WAL, FTS5 (+LIKE fallback), regexp(), keyset paging, retention
 - `internal/store/storetest` — conformance suite every backend must pass
-- `internal/api`    — HTTP/JSON surface over a Backend
-- `cmd/kumbu`       — demo server: seeds synthetic logs (incl. a restart) + serves API/UI
+- `internal/source/docker`   — Docker collector: events-first, checkpoint resume, stream demux (stdlib Engine API client)
+- `internal/hub`      — live pub/sub; per-subscriber drop counter (the only place a line may drop)
+- `internal/engine`   — sources → {hub, store}: batching, never-drop backpressure, retention tick
+- `internal/api`      — HTTP/JSON + SSE surface, embedded UI
+- `internal/config`   — YAML load/validate/defaults
+- `cmd/kumbu`         — real entrypoint + `-demo` mode
 
-Everything here is pure standard library and builds/tests offline:
+Run it:
 
-    go test ./...
-    go run ./cmd/kumbu           # http://localhost:8686
+    go run ./cmd/kumbu               # collect the local Docker socket → ./kumbu.db, UI on :8686
+    go run ./cmd/kumbu -config kumbu.yml
+    go run ./cmd/kumbu -demo         # synthetic in-memory demo, no Docker needed
 
-Next: sqlite/postgres/clickhouse backends (need external drivers), the Docker
-source, and auth (AUTH.md).
+    go test -race ./...              # unit + conformance suites
+
+Dependencies: `modernc.org/sqlite`, `gopkg.in/yaml.v3` — everything else stdlib.
+
+Next (v0.2+): multi-host (`ssh://`, `tcp://`+TLS via the Docker SDK), Postgres
+backend, query-editor UX; then ClickHouse + structured logs; auth (AUTH.md).

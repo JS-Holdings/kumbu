@@ -11,7 +11,10 @@ light like Dozzle. The differentiator: **logs follow the application, not the
 container id**, so the timeline stays unbroken across restarts, redeploys, and
 scaling.
 
-Module path: `github.com/jsholdings/kumbu` · Go 1.22 · pure Go, no CGO.
+Module path: `github.com/jsholdings/kumbu` · Go 1.25 · pure Go, no CGO.
+Dependencies are deliberately few: `modernc.org/sqlite` (default backend) and
+`gopkg.in/yaml.v3` (config). Everything else — including the Docker Engine API
+client — is standard library.
 
 **The Go module lives in `kumbu-foundation/`, not the repo root.** Run all Go
 commands from there. The repo root also holds `kumbu-console.html`, a standalone
@@ -60,7 +63,9 @@ All from `kumbu-foundation/`:
 go test ./...            # unit + conformance
 go test -race ./...      # race detector (CI runs this)
 go test ./internal/query -run TestParse   # single test
-go run ./cmd/kumbu       # demo server on :8686 (in-memory backend, synthetic logs)
+go run ./cmd/kumbu       # REAL mode: local Docker socket → ./kumbu.db on :8686
+go run ./cmd/kumbu -config kumbu.yml      # real mode with config
+go run ./cmd/kumbu -demo # synthetic in-memory demo (no Docker needed)
 gofmt -l .               # must print nothing
 go vet ./...
 ```
@@ -76,14 +81,15 @@ func TestConformance(t *testing.T) {
 ### Offline / sandbox note
 
 Some environments block Go's module proxies (`proxy.golang.org`, `golang.org/x`,
-`modernc.org`, gitlab). In those, **pure-stdlib packages still build and test**
-with `GOFLAGS=-mod=mod GOPROXY=off` — that covers `internal/query`,
-`internal/store`, `internal/store/memory`, `internal/store/storetest`,
-`internal/api`, and `cmd/kumbu` (the demo uses the in-memory backend). Packages
-that pull external drivers (sqlite/postgres/clickhouse, the Docker SDK) need
-network for `go mod tidy`/`go build` and must be built on a machine with access.
-Don't try to "fix" a proxy failure by rewriting imports — it's an environment
-limit, not a code bug.
+`modernc.org`, gitlab). Once the module cache is warm (it is on this machine),
+everything builds and tests offline. On a cold cache, pure-stdlib packages still
+build with `GOFLAGS=-mod=mod GOPROXY=off` — that covers `internal/query`,
+`internal/store` (+ `memory`, `storetest`), `internal/identity`, `internal/hub`,
+`internal/source` (+ `docker` — the Engine API client is hand-rolled stdlib, no
+Docker SDK), `internal/engine`, and `internal/api`. Only `store/sqlite`
+(`modernc.org/sqlite`) and `config` (`gopkg.in/yaml.v3`) need the network to
+first download. Don't try to "fix" a proxy failure by rewriting imports — it's
+an environment limit, not a code bug.
 
 ## Layout
 
@@ -91,20 +97,27 @@ limit, not a code bug.
 DESIGN.md  STORAGE.md  AUTH.md      specs (repo root)
 kumbu-console.html                  static UI mockup — design reference only
 kumbu-foundation/                   the Go module
-  cmd/kumbu/             demo/entrypoint (wires backend, seeds, serves)
+  cmd/kumbu/             real entrypoint (config→store→sources→engine→api,
+                         graceful drain) + -demo mode (synthetic, in-memory)
   internal/
+    identity/            stable app-key resolver (the continuity feature) [done]
     query/               kq lexer+parser, portable AST, time parsing   [done]
-    store/               Backend interface, Caps, registry, core types  [done]
+    store/               Backend interface, Caps, registry, matcher     [done]
       memory/            in-memory Backend (dev/tests/demo)             [done]
       storetest/         conformance suite (RunConformance)            [done]
-      sqlite/  postgres/  clickhouse/                                  [pending]
-    api/                 HTTP/JSON over a Backend + embedded UI         [partial]
+      sqlite/            default backend: WAL+FTS5+regexp(), keyset     [done]
+      backends/          blank-import aggregator                        [done]
+      postgres/  clickhouse/                                    [v0.2 / v0.3]
+    api/                 HTTP/JSON + SSE stream over Backend + Hub      [done]
       web/               the served SPA (index.html, embedded via fs.FS)
-    source/docker/       Docker collector (events+list, resume, demux)  [pending]
-    engine/              sources → {hub, store}, batching, backpressure  [pending]
-    hub/                 live pub/sub (SSE)                             [pending]
-    auth/  meta/         auth + control-plane store (AUTH.md)           [pending]
-    config/              YAML load/validate                            [pending]
+    source/              Source + Checkpoints seam                      [done]
+      docker/            stdlib Engine API client: events-first, resume,
+                         demux; ssh://+TLS arrive in v0.2               [done]
+    engine/              sources → {hub, store}, batching, never-drop
+                         backpressure, retention tick                   [done]
+    hub/                 live pub/sub, per-subscriber drop counter      [done]
+    config/              YAML load/validate/defaults                    [done]
+    auth/  meta/         auth + control-plane store (AUTH.md)         [v0.4]
 ```
 
 DESIGN.md section 15 describes the *target* layout (module at repo root,
