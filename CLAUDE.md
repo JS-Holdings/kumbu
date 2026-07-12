@@ -111,8 +111,10 @@ kumbu-foundation/                   the Go module
       postgres/          pgx, daily partitions, tsvector+GIN, COPY;
                          conformance runs against dockerized pg (skips
                          with -short or without docker)                 [done]
+      clickhouse/        MergeTree, tokenbf index, match(), client-side
+                         ids, lightweight-delete retention; conformance
+                         via dockerized clickhouse (skips with -short)   [done]
       backends/          blank-import aggregator                        [done]
-      clickhouse/                                                     [v0.3]
     api/                 HTTP/JSON + SSE stream over Backend + Hub      [done]
       web/               the served SPA (index.html, embedded via fs.FS)
     source/              Source + Checkpoints seam                      [done]
