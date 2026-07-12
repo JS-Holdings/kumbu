@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jsholdings/kumbu/internal/hub"
+	"github.com/jsholdings/kumbu/internal/level"
 	"github.com/jsholdings/kumbu/internal/query"
 	"github.com/jsholdings/kumbu/internal/resources"
 	"github.com/jsholdings/kumbu/internal/store"
@@ -69,6 +70,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/apps", s.apps)
 	s.mux.HandleFunc("/api/instances", s.instances)
 	s.mux.HandleFunc("/api/logs", s.logs)
+	s.mux.HandleFunc("/api/logs/histogram", s.histogram)
 	s.mux.HandleFunc("/api/stream", s.stream)
 	s.mux.HandleFunc("/api/resources", s.resources)
 	s.mux.HandleFunc("/api/query/validate", s.validate)
@@ -87,11 +89,12 @@ type logJSON struct {
 	Instance string `json:"instance"`
 	Name     string `json:"name"`
 	Stream   string `json:"stream"`
+	Level    string `json:"level,omitempty"`
 	Message  string `json:"message"`
 }
 
 func toJSON(e store.LogEvent) logJSON {
-	return logJSON{e.ID, e.Time.UnixMilli(), e.Host, e.App, e.Service, e.Instance, e.Name, e.Stream.String(), e.Message}
+	return logJSON{e.ID, e.Time.UnixMilli(), e.Host, e.App, e.Service, e.Instance, e.Name, e.Stream.String(), e.Level, e.Message}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -200,8 +203,7 @@ func (s *Server) resources(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) labels(w http.ResponseWriter, r *http.Request) {
-	// The selectable labels of v0.1; level joins in v0.3 (structured logs).
-	writeJSON(w, 200, map[string]any{"labels": []string{"app", "host", "instance", "service", "stream"}})
+	writeJSON(w, 200, map[string]any{"labels": []string{"app", "host", "instance", "service", "stream", "level"}})
 }
 
 // values serves autocomplete: distinct values for a label, prefix-filtered,
@@ -213,6 +215,8 @@ func (s *Server) values(w http.ResponseWriter, r *http.Request) {
 	switch label {
 	case "stream":
 		vals = []string{"stdout", "stderr"}
+	case "level":
+		vals = level.Levels
 	case "app":
 		apps, err := s.be.Apps(r.Context())
 		if err != nil {
@@ -344,6 +348,57 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		out["cursor"] = map[string]any{"ts": res.Cursor.TS.UnixMilli(), "id": res.Cursor.ID}
 	}
 	writeJSON(w, 200, out)
+}
+
+// histogram serves the volume-over-time strip (QUERY.md section 9): the one
+// fixed aggregate, never a user-writable metric expression. An unbounded
+// range defaults to the last 24h so the bucket width is always defined.
+func (s *Server) histogram(w http.ResponseWriter, r *http.Request) {
+	if !s.be.Caps().Histogram {
+		writeJSON(w, 422, map[string]string{"error": "histogram not supported by backend"})
+		return
+	}
+	v := r.URL.Query()
+	q, err := query.Parse(v.Get("query"))
+	if err != nil {
+		writeJSON(w, 422, map[string]any{"error": "bad query", "detail": err.Error()})
+		return
+	}
+	now := s.now()
+	rng, err := query.ParseRange(v.Get("since"), v.Get("until"), now)
+	if err != nil {
+		writeJSON(w, 422, map[string]any{"error": "bad time range", "detail": err.Error()})
+		return
+	}
+	if rng.To.IsZero() {
+		rng.To = now
+	}
+	if rng.From.IsZero() {
+		rng.From = rng.To.Add(-24 * time.Hour)
+	}
+	q.Range = rng
+
+	n := 60
+	if b, err := strconv.Atoi(v.Get("buckets")); err == nil && b >= 10 && b <= 240 {
+		n = b
+	}
+	bucket := rng.To.Sub(rng.From) / time.Duration(n)
+	if bucket < time.Second {
+		bucket = time.Second
+	}
+	bks, err := s.be.Histogram(r.Context(), q, bucket)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	out := make([]map[string]any, 0, len(bks))
+	for _, b := range bks {
+		out = append(out, map[string]any{"ts": b.Start.UnixMilli(), "count": b.Count})
+	}
+	writeJSON(w, 200, map[string]any{
+		"buckets": out, "bucket_ms": bucket.Milliseconds(),
+		"from": rng.From.UnixMilli(), "to": rng.To.UnixMilli(),
+	})
 }
 
 func (s *Server) validate(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jsholdings/kumbu/internal/hub"
+	"github.com/jsholdings/kumbu/internal/level"
 	"github.com/jsholdings/kumbu/internal/source"
 	"github.com/jsholdings/kumbu/internal/store"
 )
@@ -92,6 +93,9 @@ func (e *Engine) Run(ctx context.Context) error {
 	for {
 		select {
 		case ev := <-out:
+			if ev.Level == "" {
+				ev.Level = level.Detect(ev.Message)
+			}
 			e.hub.Publish(ev) // live first: the hub is off the write path
 			batch = append(batch, ev)
 			if len(batch) >= e.cfg.BatchSize {

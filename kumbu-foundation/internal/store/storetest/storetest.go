@@ -22,9 +22,9 @@ func RunConformance(t *testing.T, open func() store.Backend) {
 	// app key → the continuity invariant), and a stderr line.
 	seed := func(b store.Backend) {
 		evs := []store.LogEvent{
-			{Time: base.Add(1 * time.Second), Host: "web-1", App: "shop-api", Instance: "aaa", Name: "shop-api-1", Stream: store.StreamStdout, Message: "listening on :8080"},
-			{Time: base.Add(2 * time.Second), Host: "web-1", App: "shop-api", Instance: "aaa", Name: "shop-api-1", Stream: store.StreamStderr, Message: "payment declined for order 12"},
-			{Time: base.Add(3 * time.Second), Host: "web-1", App: "shop-api", Instance: "bbb", Name: "shop-api-2", Stream: store.StreamStdout, Message: "listening on :8080"}, // restart, new instance
+			{Time: base.Add(1 * time.Second), Host: "web-1", App: "shop-api", Instance: "aaa", Name: "shop-api-1", Stream: store.StreamStdout, Level: "info", Message: "listening on :8080"},
+			{Time: base.Add(2 * time.Second), Host: "web-1", App: "shop-api", Instance: "aaa", Name: "shop-api-1", Stream: store.StreamStderr, Level: "error", Message: "payment declined for order 12"},
+			{Time: base.Add(3 * time.Second), Host: "web-1", App: "shop-api", Instance: "bbb", Name: "shop-api-2", Stream: store.StreamStdout, Level: "info", Message: "listening on :8080"}, // restart, new instance
 			{Time: base.Add(4 * time.Second), Host: "db-1", App: "postgres", Instance: "ccc", Name: "postgres-1", Stream: store.StreamStdout, Message: "connection refused from 10.0.0.9"},
 			{Time: base.Add(5 * time.Second), Host: "web-1", App: "shop-api", Instance: "bbb", Name: "shop-api-2", Stream: store.StreamStdout, Message: "healthz ok"},
 		}
@@ -83,6 +83,14 @@ func RunConformance(t *testing.T, open func() store.Backend) {
 		}
 		if n := len(search(b, `{app=~"shop.*"}`)); n != 4 {
 			t.Fatalf("app=~shop.* want 4, got %d", n)
+		}
+		// Level is stamped at ingest; it must roundtrip and filter.
+		got = search(b, `{level="error"}`)
+		if len(got) != 1 || got[0].Level != "error" {
+			t.Fatalf("level=error want 1 stamped row, got %v", got)
+		}
+		if n := len(search(b, `{level=""}`)); n != 2 {
+			t.Fatalf("unleveled rows want 2, got %d", n)
 		}
 	})
 

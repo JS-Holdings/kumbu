@@ -10,7 +10,8 @@ import (
 // ParseTime parses a since/until value relative to now. Accepts:
 //
 //	relative:  "15m", "2h", "3d", "1w"  and Grafana "now", "now-1h", "now-30m"
-//	absolute:  unix millis, RFC3339, "2006-01-02", "2006-01-02 15:04"
+//	absolute:  unix millis, RFC3339, "2006-01-02", "2006-01-02 15:04",
+//	           and the HTML datetime-local shape "2006-01-02T15:04"
 //
 // An empty string returns the zero time (meaning "unbounded").
 func ParseTime(s string, now time.Time) (time.Time, error) {
@@ -40,7 +41,8 @@ func ParseTime(s string, now time.Time) (time.Time, error) {
 		}
 		return time.UnixMilli(ms).UTC(), nil
 	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02"} {
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02 15:04",
+		"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t.UTC(), nil
 		}

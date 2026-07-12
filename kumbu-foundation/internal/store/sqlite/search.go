@@ -19,6 +19,7 @@ var columns = map[query.Label]string{
 	query.LabelInstance: "instance",
 	query.LabelService:  "service",
 	query.LabelStream:   "stream",
+	query.LabelLevel:    "level",
 }
 
 // compiled is one query lowered to WHERE clauses + args, per the cost-ordered
@@ -37,7 +38,7 @@ func (b *Backend) compile(q query.Query) (*compiled, error) {
 	// (1) label matchers — indexed columns.
 	for _, m := range q.Selectors {
 		col, ok := columns[m.Label]
-		if !ok { // level needs structured parsing (v0.3); Caps says so
+		if !ok {
 			return nil, store.ErrUnsupported
 		}
 		switch m.Op {
@@ -151,7 +152,7 @@ func (c *compiled) planTag() string {
 	return strings.Join(c.plan, "+")
 }
 
-const selectCols = "id, ts, host, app, service, instance, name, stream, message"
+const selectCols = "id, ts, host, app, service, instance, name, stream, level, message"
 
 func (b *Backend) Search(ctx context.Context, q query.Query) (store.Result, error) {
 	start := time.Now()
@@ -196,7 +197,7 @@ func (b *Backend) Search(ctx context.Context, q query.Query) (store.Result, erro
 		var e store.LogEvent
 		var ns int64
 		var stream string
-		if err := rows.Scan(&e.ID, &ns, &e.Host, &e.App, &e.Service, &e.Instance, &e.Name, &stream, &e.Message); err != nil {
+		if err := rows.Scan(&e.ID, &ns, &e.Host, &e.App, &e.Service, &e.Instance, &e.Name, &stream, &e.Level, &e.Message); err != nil {
 			return store.Result{}, err
 		}
 		e.Time = time.Unix(0, ns).UTC()

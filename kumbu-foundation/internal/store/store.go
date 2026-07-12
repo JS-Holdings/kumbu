@@ -43,6 +43,7 @@ type LogEvent struct {
 	Instance string // concrete container id — churns across restarts
 	Name     string
 	Stream   Stream
+	Level    string // normalized severity ("error", "warn", …) or "" — stamped at ingest
 	Message  string
 }
 

@@ -79,7 +79,9 @@ func fieldGetter(l query.Label) (func(LogEvent) string, error) {
 		return func(e LogEvent) string { return e.Service }, nil
 	case query.LabelStream:
 		return func(e LogEvent) string { return e.Stream.String() }, nil
-	default: // LabelLevel — needs structured parsing (v0.3)
+	case query.LabelLevel:
+		return func(e LogEvent) string { return e.Level }, nil
+	default:
 		return nil, ErrUnsupported
 	}
 }

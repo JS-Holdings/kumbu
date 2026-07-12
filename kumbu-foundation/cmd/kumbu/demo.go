@@ -9,6 +9,7 @@ import (
 
 	"github.com/jsholdings/kumbu/internal/api"
 	"github.com/jsholdings/kumbu/internal/hub"
+	"github.com/jsholdings/kumbu/internal/level"
 	"github.com/jsholdings/kumbu/internal/resources"
 	"github.com/jsholdings/kumbu/internal/store"
 	"github.com/jsholdings/kumbu/internal/store/memory"
@@ -58,8 +59,9 @@ func trickle(be store.Backend, h *hub.Hub, res *resources.Store) {
 			Message: "GET /api/products 200 " + itoa(7+rnd.Intn(30)) + "ms",
 		}
 		if rnd.Intn(8) == 0 {
-			ev.Stream, ev.Message = store.StreamStderr, "connection refused dialing redis:6379"
+			ev.Stream, ev.Message = store.StreamStderr, "ERROR: connection refused dialing redis:6379"
 		}
+		ev.Level = level.Detect(ev.Message)
 		h.Publish(ev)
 		if err := be.WriteBatch(context.Background(), []store.LogEvent{ev}); err != nil {
 			log.Printf("demo write: %v", err)
@@ -71,7 +73,8 @@ func seed(be store.Backend) {
 	now := time.Now().UTC()
 	var evs []store.LogEvent
 	add := func(dtAgo time.Duration, host, app, inst, name string, st store.Stream, msg string) {
-		evs = append(evs, store.LogEvent{Time: now.Add(-dtAgo), Host: host, App: app, Instance: inst, Name: name, Stream: st, Message: msg})
+		evs = append(evs, store.LogEvent{Time: now.Add(-dtAgo), Host: host, App: app, Instance: inst,
+			Name: name, Stream: st, Level: level.Detect(msg), Message: msg})
 	}
 	rnd := rand.New(rand.NewSource(7))
 	// shop-api: instance "a1c9" runs, then restarts as "f3e0" — SAME app key.

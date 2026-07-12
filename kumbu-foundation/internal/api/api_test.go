@@ -149,3 +149,35 @@ func TestStreamRejectsBadQueryAndMissingHub(t *testing.T) {
 	}
 	resp.Body.Close()
 }
+
+func TestHistogramEndpoint(t *testing.T) {
+	be := memory.New()
+	seed(t, be)
+	srv := httptest.NewServer(New(be))
+	defer srv.Close()
+
+	d := getJSON(t, srv, "/api/logs/histogram?buckets=24&since=2026-07-01&until=2026-07-13")
+	var total float64
+	for _, b := range d["buckets"].([]any) {
+		total += b.(map[string]any)["count"].(float64)
+	}
+	if total != 2 {
+		t.Fatalf("histogram total want 2, got %v (%v)", total, d)
+	}
+	if d["bucket_ms"].(float64) <= 0 {
+		t.Fatalf("bucket_ms missing: %v", d)
+	}
+}
+
+func TestDatetimeLocalRange(t *testing.T) {
+	be := memory.New()
+	seed(t, be)
+	srv := httptest.NewServer(New(be))
+	defer srv.Close()
+	// the HTML datetime-local shape must be accepted by since/until;
+	// until is exclusive, so the 10:00:01 row falls out.
+	d := getJSON(t, srv, "/api/logs?since=2026-07-12T09%3A00&until=2026-07-12T10%3A00%3A01&limit=10")
+	if logs := d["logs"].([]any); len(logs) != 1 {
+		t.Fatalf("datetime-local range want 1 row, got %d", len(logs))
+	}
+}
