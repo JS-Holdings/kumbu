@@ -4,11 +4,14 @@ package api
 import (
 	"embed"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/jsholdings/kumbu/internal/hub"
 	"github.com/jsholdings/kumbu/internal/query"
 	"github.com/jsholdings/kumbu/internal/store"
 )
@@ -16,15 +19,39 @@ import (
 //go:embed web
 var webFS embed.FS
 
-// Server wires HTTP routes over a backend.
-type Server struct {
-	be  store.Backend
-	mux *http.ServeMux
-	now func() time.Time
+// HostInfo is one configured source as reported by /api/hosts.
+type HostInfo struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
 }
 
-func New(be store.Backend) *Server {
-	s := &Server{be: be, mux: http.NewServeMux(), now: time.Now}
+// Server wires HTTP routes over a backend (history) and a hub (live).
+type Server struct {
+	be      store.Backend
+	hub     *hub.Hub
+	hosts   []HostInfo
+	version string
+	mux     *http.ServeMux
+	now     func() time.Time
+}
+
+// Option customizes a Server.
+type Option func(*Server)
+
+// WithHub enables /api/stream live tail.
+func WithHub(h *hub.Hub) Option { return func(s *Server) { s.hub = h } }
+
+// WithHosts sets what /api/hosts reports.
+func WithHosts(hosts []HostInfo) Option { return func(s *Server) { s.hosts = hosts } }
+
+// WithVersion overrides the version string in /api/health.
+func WithVersion(v string) Option { return func(s *Server) { s.version = v } }
+
+func New(be store.Backend, opts ...Option) *Server {
+	s := &Server{be: be, version: "0.1.0-dev", mux: http.NewServeMux(), now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
 	s.routes()
 	return s
 }
@@ -33,10 +60,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.Serve
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("/api/health", s.health)
+	s.mux.HandleFunc("/api/hosts", s.hostsHandler)
 	s.mux.HandleFunc("/api/apps", s.apps)
 	s.mux.HandleFunc("/api/instances", s.instances)
 	s.mux.HandleFunc("/api/logs", s.logs)
+	s.mux.HandleFunc("/api/stream", s.stream)
 	s.mux.HandleFunc("/api/query/validate", s.validate)
+	s.mux.HandleFunc("/api/query/labels", s.labels)
+	s.mux.HandleFunc("/api/query/values", s.values)
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("/", http.FileServer(http.FS(sub)))
 }
@@ -65,12 +96,157 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	c := s.be.Caps()
-	writeJSON(w, 200, map[string]any{
-		"ok": true, "version": "0.1.0-dev",
+	out := map[string]any{
+		"ok": true, "version": s.version,
+		"fts": c.FullText == store.FTNative,
 		"caps": map[string]any{
 			"fulltext": c.FullText, "regex": c.Regex, "histogram": c.Histogram, "structured": c.Structured,
 		},
-	})
+	}
+	if s.hosts != nil {
+		out["sources"] = s.hosts
+	}
+	if s.hub != nil {
+		out["live"] = map[string]any{"subscribers": s.hub.Subscribers(), "dropped": s.hub.Dropped()}
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) hostsHandler(w http.ResponseWriter, r *http.Request) {
+	hosts := s.hosts
+	if hosts == nil {
+		hosts = []HostInfo{}
+	}
+	writeJSON(w, 200, map[string]any{"hosts": hosts})
+}
+
+// stream is the SSE live tail: the same query language, selectors and line
+// filters applied in-memory against each published event (QUERY.md
+// section 10). Time range/cursor/limit don't apply to "now".
+func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
+	if s.hub == nil {
+		writeJSON(w, 501, map[string]string{"error": "live tail not enabled"})
+		return
+	}
+	q, err := query.Parse(r.URL.Query().Get("query"))
+	if err != nil {
+		writeJSON(w, 422, map[string]any{"error": "bad query", "detail": err.Error()})
+		return
+	}
+	match, err := store.CompileMatcher(q)
+	if err != nil {
+		writeJSON(w, 422, map[string]any{"error": "bad query", "detail": err.Error()})
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, 500, map[string]string{"error": "streaming unsupported"})
+		return
+	}
+
+	ch, cancel := s.hub.Subscribe(match, 0)
+	defer cancel()
+
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(200)
+	fl.Flush()
+
+	keepalive := time.NewTicker(15 * time.Second)
+	defer keepalive.Stop()
+	enc := json.NewEncoder(w)
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keepalive.C:
+			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			fl.Flush()
+		case e := <-ch:
+			if _, err := io.WriteString(w, "data: "); err != nil {
+				return
+			}
+			if err := enc.Encode(toJSON(e)); err != nil { // Encode appends one \n
+				return
+			}
+			if _, err := io.WriteString(w, "\n"); err != nil {
+				return
+			}
+			fl.Flush()
+		}
+	}
+}
+
+func (s *Server) labels(w http.ResponseWriter, r *http.Request) {
+	// The selectable labels of v0.1; level joins in v0.3 (structured logs).
+	writeJSON(w, 200, map[string]any{"labels": []string{"app", "host", "instance", "service", "stream"}})
+}
+
+// values serves autocomplete: distinct values for a label, prefix-filtered,
+// read from the derived apps/instances tables — never a logs scan.
+func (s *Server) values(w http.ResponseWriter, r *http.Request) {
+	label := r.URL.Query().Get("label")
+	prefix := r.URL.Query().Get("q")
+	var vals []string
+	switch label {
+	case "stream":
+		vals = []string{"stdout", "stderr"}
+	case "app":
+		apps, err := s.be.Apps(r.Context())
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		for _, a := range apps {
+			vals = append(vals, a.Key)
+		}
+	case "host":
+		if s.hosts != nil {
+			for _, h := range s.hosts {
+				vals = append(vals, h.Name)
+			}
+		} else {
+			apps, err := s.be.Apps(r.Context())
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+			seen := map[string]bool{}
+			for _, a := range apps {
+				for _, h := range a.Hosts {
+					if !seen[h] {
+						seen[h] = true
+						vals = append(vals, h)
+					}
+				}
+			}
+		}
+	case "instance":
+		ins, err := s.be.Instances(r.Context(), r.URL.Query().Get("app"), "")
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		for _, in := range ins {
+			vals = append(vals, in.ID)
+		}
+	case "service":
+		// Not cheaply derivable until instances record services (v0.3).
+	default:
+		writeJSON(w, 422, map[string]string{"error": "unknown label " + label})
+		return
+	}
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		if prefix == "" || strings.HasPrefix(v, prefix) {
+			out = append(out, v)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"values": out})
 }
 
 func (s *Server) apps(w http.ResponseWriter, r *http.Request) {

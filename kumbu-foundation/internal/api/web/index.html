@@ -13,6 +13,10 @@
   .stderr{border-left:2px solid var(--err);padding-left:12px;margin-left:-14px}
   .stat{color:var(--dim);padding:8px 14px;border-top:1px solid var(--line)}
   mark{background:#35c0c944;color:var(--teal)}
+  button{background:#0a0d10;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
+  button.on{border-color:var(--teal);color:var(--teal);box-shadow:0 0 0 1px #35c0c933 inset}
+  button.on::before{content:"● ";animation:blink 1.4s infinite}
+  @keyframes blink{50%{opacity:.25}}
 </style></head>
 <body>
 <header>
@@ -20,6 +24,7 @@
   <input id="q" placeholder='{app="shop-api"} |= "error"    ·    or just type words'>
   <select id="range"><option value="1h">1h</option><option value="6h">6h</option><option value="24h" selected>24h</option><option value="7d">7d</option><option value="">all</option></select>
   <select id="stream"><option value="">all</option><option value="stdout">stdout</option><option value="stderr">stderr</option></select>
+  <button id="live" title="follow new lines live (SSE)">live</button>
 </header>
 <main id="out"></main>
 <div class="stat" id="stat"></div>
@@ -27,19 +32,49 @@
 const hues={};function hue(id){if(!(id in hues)){let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;hues[id]=h%360}return hues[id]}
 function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
 function hl(s,q){if(!q)return esc(s);try{return esc(s).replace(new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig'),'<mark>$1</mark>')}catch{return esc(s)}}
-async function run(){
-  const q=document.getElementById('q').value, since=document.getElementById('range').value, stream=document.getElementById('stream').value;
+function buildQuery(){
+  const q=document.getElementById('q').value, stream=document.getElementById('stream').value;
   let query=q; if(stream) query=(q.startsWith('{')?q:`{stream="${stream}"} ${q}`);
+  return {q,query};
+}
+function render(e,term){
+  const div=document.createElement('div');div.className='row'+(e.stream==='stderr'?' stderr':'');
+  const t=new Date(e.ts).toLocaleTimeString();
+  div.innerHTML=`<span class="t">${t}</span><span class="badge" style="background:hsl(${hue(e.instance)} 70% 62%)" title="${e.name}">${e.name}</span><span>${hl(e.message,term)}</span>`;
+  return div;
+}
+function term(q){return (q.match(/"([^"]+)"/)||[])[1]||(q.startsWith('{')?'':q)}
+async function run(){
+  const {q,query}=buildQuery(), since=document.getElementById('range').value;
   const u=new URL('/api/logs',location);u.searchParams.set('query',query);if(since)u.searchParams.set('since',since);u.searchParams.set('limit','300');
   const r=await fetch(u);const d=await r.json();const out=document.getElementById('out');out.innerHTML='';
-  const term=(q.match(/"([^"]+)"/)||[])[1]||(q.startsWith('{')?'':q);
-  for(const e of d.logs){const div=document.createElement('div');div.className='row'+(e.stream==='stderr'?' stderr':'');
-    const t=new Date(e.ts).toLocaleTimeString();
-    div.innerHTML=`<span class="t">${t}</span><span class="badge" style="background:hsl(${hue(e.instance)} 70% 62%)" title="${e.name}">${e.name}</span><span>${hl(e.message,term)}</span>`;
-    out.appendChild(div);}
+  if(d.error){document.getElementById('stat').textContent=`error: ${d.error} — ${d.detail??''}`;return}
+  for(const e of d.logs)out.appendChild(render(e,term(q)));
   const s=d.stats;document.getElementById('stat').textContent=`${s.rows} lines · ${s.elapsed_ms} ms · plan:${s.plan}`+(d.logs.length?'':' · no matches');
 }
-document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
-document.getElementById('range').onchange=run;document.getElementById('stream').onchange=run;run();
+// live tail: same query language over SSE; newest stays on top; drops nothing
+// the server sent — but caps the DOM at 2000 rows.
+let es=null,liveCount=0;
+function stopLive(){if(es){es.close();es=null;document.getElementById('live').classList.remove('on')}}
+function toggleLive(){
+  if(es){stopLive();return}
+  const {q,query}=buildQuery();
+  const u=new URL('/api/stream',location);u.searchParams.set('query',query);
+  es=new EventSource(u);liveCount=0;
+  document.getElementById('live').classList.add('on');
+  const out=document.getElementById('out');
+  es.onmessage=m=>{
+    const e=JSON.parse(m.data);
+    out.prepend(render(e,term(q)));
+    while(out.childElementCount>2000)out.lastElementChild.remove();
+    liveCount++;document.getElementById('stat').textContent=`live · ${liveCount} lines since follow`;
+  };
+  es.onerror=()=>stopLive();
+}
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter'){stopLive();run()}});
+document.getElementById('range').onchange=()=>{stopLive();run()};
+document.getElementById('stream').onchange=()=>{stopLive();run()};
+document.getElementById('live').onclick=toggleLive;
+run();
 </script>
 </body></html>
