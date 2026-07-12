@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kumbu</title>
+<style>
+  :root{--bg:#0c0f12;--panel:#12171c;--line:#1e262d;--dim:#7f8c98;--fg:#d7dee4;--teal:#35c0c9;--err:#e0574f}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace}
+  header{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .brand{font-weight:700;letter-spacing:.5px}.brand b{color:var(--teal)}
+  input,select{background:#0a0d10;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit}
+  #q{flex:1}
+  main{padding:0}.row{display:grid;grid-template-columns:92px 130px 1fr;gap:12px;padding:3px 14px;border-bottom:1px solid #12171c22;white-space:pre-wrap;word-break:break-word}
+  .row:hover{background:#0f1418}.t{color:var(--dim)}.badge{padding:0 6px;border-radius:4px;font-size:11px;align-self:start;color:#04110f;font-weight:600}
+  .stderr{border-left:2px solid var(--err);padding-left:12px;margin-left:-14px}
+  .stat{color:var(--dim);padding:8px 14px;border-top:1px solid var(--line)}
+  mark{background:#35c0c944;color:var(--teal)}
+</style></head>
+<body>
+<header>
+  <span class="brand">ku<b>mbu</b></span>
+  <input id="q" placeholder='{app="shop-api"} |= "error"    ·    or just type words'>
+  <select id="range"><option value="1h">1h</option><option value="6h">6h</option><option value="24h" selected>24h</option><option value="7d">7d</option><option value="">all</option></select>
+  <select id="stream"><option value="">all</option><option value="stdout">stdout</option><option value="stderr">stderr</option></select>
+</header>
+<main id="out"></main>
+<div class="stat" id="stat"></div>
+<script>
+const hues={};function hue(id){if(!(id in hues)){let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;hues[id]=h%360}return hues[id]}
+function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+function hl(s,q){if(!q)return esc(s);try{return esc(s).replace(new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig'),'<mark>$1</mark>')}catch{return esc(s)}}
+async function run(){
+  const q=document.getElementById('q').value, since=document.getElementById('range').value, stream=document.getElementById('stream').value;
+  let query=q; if(stream) query=(q.startsWith('{')?q:`{stream="${stream}"} ${q}`);
+  const u=new URL('/api/logs',location);u.searchParams.set('query',query);if(since)u.searchParams.set('since',since);u.searchParams.set('limit','300');
+  const r=await fetch(u);const d=await r.json();const out=document.getElementById('out');out.innerHTML='';
+  const term=(q.match(/"([^"]+)"/)||[])[1]||(q.startsWith('{')?'':q);
+  for(const e of d.logs){const div=document.createElement('div');div.className='row'+(e.stream==='stderr'?' stderr':'');
+    const t=new Date(e.ts).toLocaleTimeString();
+    div.innerHTML=`<span class="t">${t}</span><span class="badge" style="background:hsl(${hue(e.instance)} 70% 62%)" title="${e.name}">${e.name}</span><span>${hl(e.message,term)}</span>`;
+    out.appendChild(div);}
+  const s=d.stats;document.getElementById('stat').textContent=`${s.rows} lines · ${s.elapsed_ms} ms · plan:${s.plan}`+(d.logs.length?'':' · no matches');
+}
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')run()});
+document.getElementById('range').onchange=run;document.getElementById('stream').onchange=run;run();
+</script>
+</body></html>

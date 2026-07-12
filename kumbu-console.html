@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kumbu — console</title>
+<style>
+  :root{
+    --bg:#0b0e11; --panel:#11161b; --panel2:#0d1216; --line:#1d262e; --line2:#141b21;
+    --fg:#d6dee5; --dim:#7c8894; --dim2:#5a6570; --teal:#35c0c9; --teal-d:#1f7d83;
+    --err:#e0574f; --warn:#e0a54f; --ok:#4fd08a;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:13px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;overflow:hidden}
+  .app{display:grid;grid-template-columns:212px 1fr;grid-template-rows:100vh}
+
+  /* sidebar */
+  aside{background:var(--panel2);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .brand{padding:14px 16px 12px;font-size:16px;font-weight:700;letter-spacing:.6px;border-bottom:1px solid var(--line)}
+  .brand b{color:var(--teal)}
+  .brand small{display:block;font-size:10px;font-weight:400;color:var(--dim2);letter-spacing:.3px;margin-top:2px}
+  .side-sec{padding:12px 14px;border-bottom:1px solid var(--line2)}
+  .side-sec h4{margin:0 0 8px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim2);font-weight:600}
+  .chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dim);
+    border:1px solid var(--line);border-radius:5px;padding:3px 7px;margin:0 4px 4px 0;cursor:pointer}
+  .chip:hover{border-color:var(--teal-d);color:var(--fg)}
+  .applist{display:flex;flex-direction:column;gap:1px;overflow-y:auto}
+  .appitem{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:5px;cursor:pointer;color:var(--dim)}
+  .appitem:hover{background:#0f1519;color:var(--fg)}
+  .appitem.active{background:#0f1a1c;color:var(--fg);box-shadow:inset 2px 0 0 var(--teal)}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--dim2);flex:none}
+  .dot.live{background:var(--ok);box-shadow:0 0 0 0 #4fd08a99;animation:pulse 1.8s infinite}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 #4fd08a66}70%{box-shadow:0 0 0 5px #4fd08a00}100%{box-shadow:0 0 0 0 #4fd08a00}}
+  .appitem .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .appitem .c{font-size:10px;color:var(--dim2)}
+
+  /* main */
+  main{display:flex;flex-direction:column;min-width:0;min-height:0}
+  .toolbar{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+  .qwrap{flex:1;position:relative}
+  #q{width:100%;background:#080b0e;color:var(--fg);border:1px solid var(--line);border-radius:7px;
+    padding:9px 11px;font:inherit;outline:none}
+  #q:focus{border-color:var(--teal-d)}
+  #q.bad{border-color:var(--err)}
+  .qerr{position:absolute;top:calc(100% + 3px);left:2px;font-size:11px;color:var(--err)}
+  .seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  .seg button{background:#0a0e11;color:var(--dim);border:0;padding:8px 11px;font:inherit;cursor:pointer}
+  .seg button.on{background:#12211f;color:var(--teal)}
+  .seg button+button{border-left:1px solid var(--line)}
+  select{background:#0a0e11;color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:8px 9px;font:inherit;outline:none}
+  .live{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:7px;padding:7px 11px;cursor:pointer;color:var(--dim);user-select:none}
+  .live.on{color:var(--ok);border-color:#265b44}
+  .live .d{width:8px;height:8px;border-radius:50%;background:var(--dim2)}
+  .live.on .d{background:var(--ok);animation:pulse 1.8s infinite}
+
+  .timewrap{position:relative}
+  .timebtn{background:#0a0e11;color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:8px 11px;font:inherit;cursor:pointer;white-space:nowrap}
+  .timebtn:hover{border-color:var(--teal-d)}
+  .timepop{position:absolute;top:calc(100% + 6px);right:0;z-index:30;display:flex;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 44px #000b;overflow:hidden}
+  .timepop[hidden]{display:none}
+  .timepop .quick{display:flex;flex-direction:column;border-right:1px solid var(--line);min-width:150px;padding:6px}
+  .timepop .quick button{background:transparent;border:0;color:var(--dim);text-align:left;padding:7px 10px;border-radius:6px;font:inherit;cursor:pointer;white-space:nowrap}
+  .timepop .quick button:hover{background:#0f1519;color:var(--fg)}
+  .timepop .quick button.on{color:var(--teal);background:#0f1a1c}
+  .timepop .custom{padding:13px;display:flex;flex-direction:column;gap:6px;min-width:250px}
+  .timepop .custom label{font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--dim2)}
+  .timepop .custom input{background:#080b0e;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:9px 10px;font:inherit;outline:none}
+  .timepop .custom input:focus{border-color:var(--teal-d)}
+  .tphint{font-size:10.5px;color:var(--dim2);margin-top:2px}.tphint code{color:var(--dim)}
+  .tperr{font-size:11px;color:var(--err);min-height:14px}
+  .apply{margin-top:2px;background:#12211f;color:var(--teal);border:1px solid #1f5b57;border-radius:6px;padding:9px;font:inherit;cursor:pointer}
+  .apply:hover{background:#163029}
+
+  .examples{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--line2);background:var(--panel2)}
+  .ex{font-size:11px;color:var(--dim);border:1px dashed var(--line);border-radius:5px;padding:3px 8px;cursor:pointer}
+  .ex:hover{border-color:var(--teal-d);color:var(--teal)}
+  .ex code{color:inherit}
+
+  .note{padding:7px 14px;font-size:11px;color:var(--dim);background:#0c1417;border-bottom:1px solid var(--line2);display:none}
+  .note.show{display:block}
+  .note b{color:var(--teal)}
+
+  .view{flex:1;overflow-y:auto;min-height:0}
+  .loadolder{width:100%;text-align:center;padding:9px;background:transparent;border:0;border-top:1px solid var(--line2);
+    color:var(--dim);font:inherit;cursor:pointer}
+  .loadolder:hover{color:var(--teal)}
+  .row{display:grid;grid-template-columns:78px 128px 1fr;gap:12px;padding:2px 14px;align-items:start}
+  .row:hover{background:#0e1317}
+  .row .t{color:var(--dim2);font-size:12px;white-space:nowrap}
+  .badge{align-self:start;font-size:10.5px;font-weight:600;color:#03120f;padding:1px 6px;border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:128px}
+  .msg{white-space:pre-wrap;word-break:break-word}
+  .row.stderr{background:#170f0e33}
+  .row.stderr .msg{color:#f2b5b0}
+  .row.stderr{box-shadow:inset 2px 0 0 var(--err)}
+  .row.fresh{animation:flash .8s ease-out}
+  @keyframes flash{from{background:#12211f}to{background:transparent}}
+  mark{background:#35c0c933;color:var(--teal);border-radius:2px}
+  .empty{padding:40px 14px;text-align:center;color:var(--dim2)}
+  .empty b{color:var(--dim);display:block;margin-bottom:4px}
+
+  .status{display:flex;gap:16px;align-items:center;padding:7px 14px;border-top:1px solid var(--line);
+    background:var(--panel);font-size:11px;color:var(--dim)}
+  .status .k{color:var(--dim2)}
+  .status .teal{color:var(--teal)}
+  .spacer{flex:1}
+  ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#1c252c;border-radius:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">ku<b>mbu</b><small>log console · demo</small></div>
+    <div class="side-sec">
+      <h4>Hosts</h4>
+      <span class="chip">● web-1</span><span class="chip">● db-1</span>
+    </div>
+    <div class="side-sec" style="flex:1;min-height:0;display:flex;flex-direction:column">
+      <h4>Applications</h4>
+      <div class="applist" id="applist"></div>
+    </div>
+    <div class="side-sec">
+      <h4>Retention</h4>
+      <div style="font-size:11px;color:var(--dim)">168h · SQLite (demo)</div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="toolbar">
+      <div class="qwrap">
+        <input id="q" spellcheck="false" placeholder='{app="shop-api"} |= "error"   ·   or just type words'>
+        <div class="qerr" id="qerr"></div>
+      </div>
+      <div class="seg" id="streamseg">
+        <button data-s="" class="on">all</button>
+        <button data-s="stdout">stdout</button>
+        <button data-s="stderr">stderr</button>
+      </div>
+      <div class="timewrap">
+        <button class="timebtn" id="timebtn"><span id="timelabel">Last 3h</span> ▾</button>
+        <div class="timepop" id="timepop" hidden>
+          <div class="quick" id="quick"></div>
+          <div class="custom">
+            <label>From</label>
+            <input id="tfrom" spellcheck="false" placeholder="now-2d">
+            <label>To</label>
+            <input id="tto" spellcheck="false" placeholder="now">
+            <div class="tphint">relative <code>now-2d</code>, <code>15m</code> · or absolute <code>2026-07-12 09:00</code></div>
+            <div class="tperr" id="tperr"></div>
+            <button class="apply" id="tapply">Apply range</button>
+          </div>
+        </div>
+      </div>
+      <div class="live" id="live"><span class="d"></span>Live</div>
+    </div>
+
+    <div class="examples" id="examples"></div>
+    <div class="note" id="note"></div>
+
+    <div class="view" id="view"></div>
+
+    <div class="status">
+      <span><span class="k">shown</span> <span id="s-rows" class="teal">0</span></span>
+      <span><span class="k">query</span> <span id="s-plan">latest</span></span>
+      <span><span class="k">took</span> <span id="s-ms">0</span>ms</span>
+      <span class="spacer"></span>
+      <span id="s-live" class="k">live off</span>
+    </div>
+  </main>
+</div>
+
+<script>
+"use strict";
+/* ---------- synthetic data (mirrors the Go demo seed) ---------- */
+const NOW = Date.now();
+const MIN = 60000;
+function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+const R = rng(7);
+let SEQ = 1;
+const events = [];
+function push(minsAgo, host, app, inst, name, stream, message){
+  events.push({id:SEQ++, ts:NOW - Math.round(minsAgo*MIN), host, app, inst, name, stream, message});
+}
+// shop-api: instance a1c9 (older) restarts into f3e0 (newer) — SAME app key => continuity
+for(let m=180;m>92;m-=0.7){
+  let s="stdout", msg="GET /api/products 200 "+(8+Math.floor(R()*40))+"ms";
+  if(R()<0.10){s="stderr";msg="GET /api/checkout 500 payment gateway timeout after 3000ms";}
+  push(m,"web-1","shop-api","a1c9","shop-api-1",s,msg);
+}
+push(92,"web-1","shop-api","a1c9","shop-api-1","stderr","SIGTERM received, draining connections");
+for(let m=90;m>0.2;m-=0.6){
+  let s="stdout", msg="GET /api/products 200 "+(7+Math.floor(R()*30))+"ms";
+  if(R()<0.09){s="stderr";msg="connection refused dialing redis:6379";}
+  push(m,"web-1","shop-api","f3e0","shop-api-2",s,msg);
+}
+// nginx access logs (nice for regex 5xx demo)
+for(let m=180;m>0.2;m-=1.1){
+  const codes=[200,200,200,301,404,502,500];const code=codes[Math.floor(R()*codes.length)];
+  const st=code>=500?"stderr":"stdout";
+  push(m,"web-1","nginx","e5f1","nginx-1",st,'10.0.0.'+(2+Math.floor(R()*40))+' "GET /assets/app.js HTTP/1.1" '+code+' '+(200+Math.floor(R()*9000)));
+}
+// postgres
+for(let m=180;m>0.2;m-=2.3) push(m,"db-1","postgres","b7d2","postgres-1","stdout","checkpoint complete: wrote "+(100+Math.floor(R()*900))+" buffers in "+(1+Math.floor(R()*9))+"s");
+// worker
+for(let m=180;m>0.2;m-=1.7){
+  let s="stdout",msg="job "+(1000+Math.floor(R()*9000))+" processed in "+(20+Math.floor(R()*300))+"ms";
+  if(R()<0.14){s="stderr";msg="job failed: order not found, retrying (attempt "+(1+Math.floor(R()*3))+")";}
+  push(m,"web-1","worker","9a4b","worker-1",s,msg);
+}
+events.sort((a,b)=>a.ts-b.ts||a.id-b.id);
+
+/* ---------- kq: mirrors internal/query (AST + compile) ---------- */
+function kqParse(src){
+  let i=0; src=src||"";
+  const err=(pos,msg)=>({error:msg,pos});
+  const skip=()=>{while(i<src.length&&(src[i]===' '||src[i]==='\t'))i++;};
+  const pre=s=>src.startsWith(s,i);
+  const q={selectors:[],lines:[]};
+  skip();
+  if(i>=src.length) return q;
+  const startsLineOp=()=>pre("|=")||pre("|~")||pre("!=")||pre("!~");
+  if(src[i]==="{"){
+    i++; // {
+    while(true){
+      skip();
+      if(i>=src.length) return err(i,"missing '}'");
+      if(src[i]==="}"){i++;break;}
+      // label
+      let s=i;while(i<src.length&&/[A-Za-z0-9_]/.test(src[i]))i++;
+      const label=src.slice(s,i);
+      if(!label) return err(s,"expected label");
+      if(!["app","host","instance","service","stream","level"].includes(label)) return err(s,"unknown label "+label);
+      skip();
+      let op;
+      if(pre("=~")){op="re";i+=2;} else if(pre("!~")){op="nre";i+=2;}
+      else if(pre("!=")){op="neq";i+=2;} else if(pre("=")){op="eq";i++;}
+      else return err(i,"expected = != =~ !~");
+      skip();
+      const v=readQuoted();if(v.error)return v;
+      q.selectors.push({label,op,value:v.value});
+      skip();
+      if(src[i]===","){i++;continue;}
+      if(src[i]==="}"){i++;break;}
+      return err(i,"expected ',' or '}'");
+    }
+  } else if(!startsLineOp()){
+    let rest=src.slice(i).trim();
+    if(rest.length>=2&&rest[0]==='"'&&rest[rest.length-1]==='"') rest=rest.slice(1,-1);
+    if(rest) q.lines.push({op:"contains",text:rest});
+    return q;
+  }
+  // pipeline
+  while(true){
+    skip(); if(i>=src.length) return q;
+    let op;
+    if(pre("|=")) op="contains"; else if(pre("|~")) op="regex";
+    else if(pre("!~")) op="nregex"; else if(pre("!=")) op="ncontains";
+    else return err(i,"expected |= != |~ !~");
+    i+=2; skip();
+    const v=readQuoted(); if(v.error) return v;
+    q.lines.push({op,text:v.value});
+  }
+  function readQuoted(){
+    if(src[i]!=='"') return err(i,'expected a quoted "value"');
+    i++; let out="";
+    while(i<src.length){
+      if(src[i]==='\\'){out+=src[i+1]||"";i+=2;continue;}
+      if(src[i]==='"'){i++;return {value:out};}
+      out+=src[i++];
+    }
+    return err(i,"unterminated string");
+  }
+  return q;
+}
+function compile(q){
+  const preds=[];
+  const field={app:e=>e.app,host:e=>e.host,instance:e=>e.inst,service:e=>e.service||"",stream:e=>e.stream};
+  for(const m of q.selectors){
+    const f=field[m.label]; if(!f) return {err:"unsupported label "+m.label};
+    if(m.op==="eq") preds.push(e=>f(e)===m.value);
+    else if(m.op==="neq") preds.push(e=>f(e)!==m.value);
+    else{ let re; try{re=new RegExp(m.value)}catch(x){return {err:"bad regex: "+m.value}}
+      const neg=m.op==="nre"; preds.push(e=>re.test(f(e))!==neg); }
+  }
+  for(const l of q.lines){
+    if(l.op==="contains"){const n=l.text.toLowerCase();preds.push(e=>e.message.toLowerCase().includes(n));}
+    else if(l.op==="ncontains"){const n=l.text.toLowerCase();preds.push(e=>!e.message.toLowerCase().includes(n));}
+    else{let re;try{re=new RegExp(l.text)}catch(x){return {err:"bad regex: "+l.text}}
+      const neg=l.op==="nregex";preds.push(e=>re.test(e.message)!==neg);}
+  }
+  return {fn:e=>preds.every(p=>p(e))};
+}
+function planTag(q,hasRange){
+  const p=[]; if(q.selectors.length)p.push("labels"); if(hasRange)p.push("ts"); if(q.lines.length)p.push("scan");
+  return p.length?p.join("+"):"latest";
+}
+
+/* ---------- ui state ---------- */
+const state={stream:"",range:{from:"now-3h",to:"now"},limit:120,live:false,activeApp:null};
+const $=s=>document.querySelector(s);
+function hue(id){let h=0;for(const c of id)h=(h*31+c.charCodeAt(0))>>>0;return h%360;}
+function esc(s){return s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));}
+function hlTerms(msg,q){
+  let terms=q.lines.filter(l=>l.op==="contains").map(l=>l.text);
+  let html=esc(msg);
+  for(const t of terms){ if(!t)continue;
+    try{html=html.replace(new RegExp("("+t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")","ig"),"<mark>$1</mark>");}catch(e){}
+  }
+  return html;
+}
+function fmtTime(ts){const d=new Date(ts);return d.toTimeString().slice(0,8);}
+
+/* time expressions — mirrors internal/query.ParseTime */
+function parseDurMs(s){
+  const m=/^(\d+(?:\.\d+)?)([smhdw])$/.exec((s||"").trim());
+  if(!m) return null;
+  const mult={s:1e3,m:6e4,h:36e5,d:864e5,w:6048e5}[m[2]];
+  return parseFloat(m[1])*mult;
+}
+// returns null (unbounded), NaN (invalid), or a unix-ms number
+function parseTimeExpr(s, nowMs){
+  s=(s||"").trim();
+  if(s==="") return null;
+  if(s==="now") return nowMs;
+  if(s.startsWith("now-")){const d=parseDurMs(s.slice(4));return d==null?NaN:nowMs-d;}
+  if(s.startsWith("now+")){const d=parseDurMs(s.slice(4));return d==null?NaN:nowMs+d;}
+  const d=parseDurMs(s); if(d!=null) return nowMs-d;         // bare "2d" ⇒ now-2d
+  if(/^\d{10,}$/.test(s)) return parseInt(s,10);             // unix millis
+  const t=Date.parse(s.replace(" ","T"));                    // "2026-07-12 09:00"
+  return isNaN(t)?NaN:t;
+}
+function prettyRange(r){
+  if(!r.from && !r.to) return "All time";
+  if((r.to==="now"||r.to==="") && r.from.startsWith("now-")) return "Last "+r.from.slice(4);
+  return (r.from||"start")+" → "+(r.to||"now");
+}
+
+let lastQuery={selectors:[],lines:[]};
+function currentQueryString(){
+  let s=$("#q").value.trim();
+  // fold the stream segmented control into the query if not already present
+  if(state.stream && !/stream\s*=/.test(s)){
+    s = s.startsWith("{") ? s : (`{stream="${state.stream}"} `+s).trim();
+    if(!s.startsWith("{")) s=`{stream="${state.stream}"}`;
+    else if(!/stream\s*=/.test(s)) s=s.replace("{",`{stream="${state.stream}", `);
+  }
+  return s;
+}
+
+function render(){
+  const raw=$("#q").value;
+  const parsed=kqParse(raw);
+  const qerr=$("#qerr");
+  if(parsed.error){ $("#q").classList.add("bad"); qerr.textContent=parsed.error; }
+  else{ $("#q").classList.remove("bad"); qerr.textContent=""; }
+  const q = parsed.error ? {selectors:[],lines:[]} : parsed;
+
+  // apply stream control by merging a selector (kept separate from the box text)
+  const sel=[...q.selectors];
+  if(state.stream) sel.push({label:"stream",op:"eq",value:state.stream});
+  const eff={selectors:sel,lines:q.lines};
+  const c=compile(eff);
+  const t0=performance.now();
+  let rows=[];
+  const nowMs=Date.now();
+  const fromMs=parseTimeExpr(state.range.from,nowMs);
+  const toMs=parseTimeExpr(state.range.to,nowMs);
+  const hasRange=(fromMs!=null&&!isNaN(fromMs))||(toMs!=null&&!isNaN(toMs));
+  if(!c.err){
+    for(let k=events.length-1;k>=0;k--){
+      const e=events[k];
+      if(fromMs!=null&&!isNaN(fromMs)&&e.ts<fromMs) continue;   // From inclusive
+      if(toMs!=null&&!isNaN(toMs)&&e.ts>=toMs) continue;        // To exclusive
+      if(!c.fn(e)) continue;
+      rows.push(e);
+      if(rows.length>=state.limit) break;
+    }
+  }
+  const ms=(performance.now()-t0).toFixed(1);
+  lastQuery=q;
+
+  const view=$("#view");
+  const atTop = view.scrollTop < 40;
+  let html="";
+  if(rows.length===0){
+    html+=`<div class="empty"><b>${c.err?esc(c.err):"No matching lines"}</b>${c.err?"":"Try a wider time range or a different filter."}</div>`;
+  }
+  // newest-first: rows[0] is the latest line → render straight down, latest on top
+  for(let r=0;r<rows.length;r++){
+    const e=rows[r];
+    html+=`<div class="row ${e.stream==='stderr'?'stderr':''}" data-id="${e.id}">`+
+      `<span class="t">${fmtTime(e.ts)}</span>`+
+      `<span class="badge" title="${e.name} · ${e.inst}" style="background:hsl(${hue(e.inst)} 68% 60%)">${e.name}</span>`+
+      `<span class="msg">${hlTerms(e.message,eff)}</span></div>`;
+  }
+  if(rows.length>=state.limit) html+=`<button class="loadolder" id="older">load older ↓</button>`;
+  view.innerHTML=html;
+  const ob=$("#older"); if(ob) ob.onclick=()=>{ const y=view.scrollTop; state.limit+=120; render(); view.scrollTop=y; };
+  if(atTop) view.scrollTop=0;
+
+  $("#s-rows").textContent=rows.length;
+  $("#s-plan").textContent=c.err?"—":planTag(eff, hasRange);
+  $("#s-ms").textContent=ms;
+
+  // continuity hint when a single multi-instance app is in view
+  const insts=new Set(rows.map(e=>e.inst));
+  const note=$("#note");
+  const appset=new Set(rows.map(e=>e.app));
+  if(appset.size===1 && insts.size>1){
+    note.classList.add("show");
+    note.innerHTML=`<b>continuity:</b> ${[...appset][0]} spans ${insts.size} container instances (`+
+      [...insts].map(id=>`<span style="color:hsl(${hue(id)} 68% 60%)">${id}</span>`).join(", ")+
+      `) — one unbroken stream across a restart.`;
+  } else note.classList.remove("show");
+}
+
+/* ---------- sidebar ---------- */
+function buildApps(){
+  const m={};
+  for(const e of events){(m[e.app]=m[e.app]||{app:e.app,inst:new Set(),last:0}); m[e.app].inst.add(e.inst); m[e.app].last=Math.max(m[e.app].last,e.ts);}
+  const apps=Object.values(m).sort((a,b)=>b.last-a.last);
+  const el=$("#applist"); el.innerHTML="";
+  const mk=(name,count,live,app)=>{
+    const d=document.createElement("div");d.className="appitem"+(state.activeApp===app?" active":"");
+    d.innerHTML=`<span class="dot ${live?'live':''}"></span><span class="n">${name}</span><span class="c">${count}</span>`;
+    d.onclick=()=>{ state.activeApp = state.activeApp===app?null:app;
+      $("#q").value = state.activeApp?`{app="${app}"}`:""; buildApps(); render(); };
+    return d;
+  };
+  el.appendChild(mk("all applications","", false, null));
+  for(const a of apps){ el.appendChild(mk(a.app, a.inst.size+"×", NOW-a.last<120000, a.app)); }
+}
+
+/* ---------- examples ---------- */
+const EXAMPLES=[
+  ['app scope','{app="shop-api"}'],
+  ['errors','{app="shop-api"} |= "timeout"'],
+  ['just stderr','{stream="stderr"}'],
+  ['5xx via regex','{app="nginx"} |~ " 5\\d\\d "'],
+  ['exclude noise','{app="worker"} != "processed"'],
+  ['plain search','connection refused'],
+];
+function buildExamples(){
+  const el=$("#examples"); el.innerHTML="";
+  for(const [label,q] of EXAMPLES){
+    const b=document.createElement("span");b.className="ex";
+    b.innerHTML=`${label} · <code>${esc(q)}</code>`;
+    b.onclick=()=>{$("#q").value=q; state.activeApp=null; buildApps(); render();};
+    el.appendChild(b);
+  }
+}
+
+/* ---------- live tail ---------- */
+let liveTimer=null;
+function tick(){
+  const now=Date.now();
+  const gens=[
+    ()=>push0(now,"web-1","shop-api","f3e0","shop-api-2", R()<0.12?"stderr":"stdout",
+        R()<0.12?"connection refused dialing redis:6379":"GET /api/products 200 "+(7+Math.floor(R()*30))+"ms"),
+    ()=>push0(now,"web-1","nginx","e5f1","nginx-1", R()<0.1?"stderr":"stdout",
+        '10.0.0.'+(2+Math.floor(R()*40))+' "GET /assets/app.js HTTP/1.1" '+(R()<0.1?502:200)+' '+(200+Math.floor(R()*9000))),
+    ()=>push0(now,"web-1","worker","9a4b","worker-1", R()<0.15?"stderr":"stdout",
+        R()<0.15?"job failed: order not found, retrying":"job "+(1000+Math.floor(R()*9000))+" processed"),
+  ];
+  const n=1+Math.floor(R()*2);
+  for(let k=0;k<n;k++) gens[Math.floor(R()*gens.length)]();
+  render();
+}
+function push0(ts,host,app,inst,name,stream,message){ events.push({id:SEQ++,ts,host,app,inst,name,stream,message}); }
+
+/* ---------- wire ---------- */
+$("#q").addEventListener("input",()=>{ state.activeApp=null; render(); });
+$("#streamseg").addEventListener("click",e=>{
+  const b=e.target.closest("button"); if(!b)return;
+  [...$("#streamseg").children].forEach(x=>x.classList.remove("on")); b.classList.add("on");
+  state.stream=b.dataset.s; render();
+});
+function buildTime(){
+  const pop=$("#timepop"), btn=$("#timebtn"), lbl=$("#timelabel"), quick=$("#quick");
+  const QUICK=[["Last 15 minutes","now-15m"],["Last 30 minutes","now-30m"],["Last 1 hour","now-1h"],
+    ["Last 3 hours","now-3h"],["Last 12 hours","now-12h"],["Last 24 hours","now-24h"],
+    ["Last 2 days","now-2d"],["Last 7 days","now-7d"],["Everything",""]];
+  function markQuick(){[...quick.children].forEach((b,i)=>{
+    const q=QUICK[i]; b.classList.toggle("on", q[1]===state.range.from && state.range.to===(q[1]?"now":""));});}
+  function syncInputs(){$("#tfrom").value=state.range.from;$("#tto").value=state.range.to;$("#tperr").textContent="";}
+  function apply(){lbl.textContent=prettyRange(state.range);pop.hidden=true;state.limit=120;render();}
+  quick.innerHTML="";
+  QUICK.forEach(([label,from])=>{const b=document.createElement("button");b.textContent=label;
+    b.onclick=()=>{state.range={from,to:from?"now":""};apply();};quick.appendChild(b);});
+  btn.onclick=e=>{e.stopPropagation();pop.hidden=!pop.hidden;if(!pop.hidden){syncInputs();markQuick();}};
+  document.addEventListener("click",e=>{if(!pop.hidden&&!pop.contains(e.target)&&e.target!==btn)pop.hidden=true;});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape")pop.hidden=true;});
+  $("#tapply").onclick=()=>{
+    const f=$("#tfrom").value.trim(), t=$("#tto").value.trim(), now=Date.now();
+    const fv=parseTimeExpr(f,now), tv=parseTimeExpr(t,now);
+    if((f!==""&&isNaN(fv))||(t!==""&&isNaN(tv))){$("#tperr").textContent="Use e.g. now-2d, now, 15m, or 2026-07-12 09:00";return;}
+    if(fv!=null&&tv!=null&&!isNaN(fv)&&!isNaN(tv)&&fv>=tv){$("#tperr").textContent="From must be before To";return;}
+    state.range={from:f,to:t};apply();
+  };
+  $("#tfrom").addEventListener("keydown",e=>{if(e.key==="Enter")$("#tapply").click();});
+  $("#tto").addEventListener("keydown",e=>{if(e.key==="Enter")$("#tapply").click();});
+  lbl.textContent=prettyRange(state.range);
+}
+$("#live").addEventListener("click",()=>{
+  state.live=!state.live; $("#live").classList.toggle("on",state.live);
+  $("#s-live").textContent=state.live?"live on":"live off";
+  $("#s-live").classList.toggle("teal",state.live);
+  if(state.live){ liveTimer=setInterval(tick,1400); } else { clearInterval(liveTimer); }
+});
+
+buildApps(); buildExamples(); buildTime(); render();
+</script>
+</body>
+</html>
