@@ -61,8 +61,11 @@
   .item .meta{font-size:10.5px;color:var(--dim2);white-space:nowrap;text-align:right;
     font-variant-numeric:tabular-nums}
   .item.on .meta{color:var(--teal-d)}
-  .host{display:grid;grid-template-columns:1fr auto;gap:4px;align-items:baseline;
+  .host{display:grid;grid-template-columns:10px 1fr auto;gap:4px;align-items:baseline;
     padding:4px 14px;font-size:11.5px;color:var(--dim)}
+  .st{width:7px;height:7px;border-radius:50%;background:var(--dim2);align-self:center}
+  .st.ok{background:var(--ok)}
+  .st.err{background:var(--err)}
   .host .meta{color:var(--dim2);font-size:10.5px;text-align:right;font-variant-numeric:tabular-nums}
   .side-empty{color:var(--dim2);font-size:11px;padding:4px 14px}
 
@@ -536,7 +539,7 @@ function toggleLive(){
 }
 
 // --- sidebar: hosts + applications with live cpu/mem ---
-let appsCache=[],resCache={apps:[],hosts:[]};
+let appsCache=[],resCache={apps:[],hosts:[]},hostInfo={};
 function usage(key){return (resCache.apps||[]).find(a=>a.key===key)}
 function currentApp(){const m=$('q').value.match(/app="((?:[^"\\]|\\.)*)"/);return m?m[1].replace(/\\(.)/g,'$1'):null}
 function markActive(){
@@ -554,14 +557,20 @@ function toggleApp(key){
 }
 function renderSidebar(){
   const hostsEl=$('hosts');hostsEl.innerHTML='';
-  const hosts=resCache.hosts||[];
-  $('hostcnt').textContent=hosts.length;
-  if(!hosts.length)hostsEl.innerHTML='<div class="side-empty">no samples yet…</div>';
-  for(const h of hosts){
+  // configured hosts (with connection state) merged with resource aggregates
+  const byKey={};for(const h of resCache.hosts||[])byKey[h.key]=h;
+  const names=Object.keys(hostInfo).length?Object.keys(hostInfo):Object.keys(byKey);
+  $('hostcnt').textContent=names.length;
+  if(!names.length)hostsEl.innerHTML='<div class="side-empty">no hosts yet…</div>';
+  for(const name of names){
+    const inf=hostInfo[name],res=byKey[name];
     const div=document.createElement('div');div.className='host';
-    div.innerHTML=`<span>${esc(h.key)}</span>`+
-      `<span class="meta">${h.cpu.toFixed(1)}% · ${fmtBytes(h.mem_bytes)} · ${h.instances}×</span>`;
-    div.title=`${h.key}: cpu ${h.cpu.toFixed(1)}%, mem ${fmtBytes(h.mem_bytes)} across ${h.instances} containers`;
+    const st=inf?(inf.connected?'ok':'err'):'';
+    const meta=res?`${res.cpu.toFixed(1)}% · ${fmtBytes(res.mem_bytes)} · ${res.instances}×`
+                  :(inf&&!inf.connected?'disconnected':'…');
+    div.innerHTML=`<span class="st ${st}"></span><span>${esc(name)}</span>`+
+      `<span class="meta">${esc(meta)}</span>`;
+    div.title=inf&&inf.last_error?`${name}: ${inf.last_error}`:name+(inf&&inf.connected?` · ${inf.streams||0} streams`:'');
     hostsEl.appendChild(div);
   }
   const appsEl=$('apps');appsEl.innerHTML='';
@@ -586,11 +595,13 @@ for(const s of document.querySelectorAll('.sect'))
   s.onclick=()=>{s.classList.toggle('closed');$(s.dataset.for).classList.toggle('closed')};
 async function refreshSidebar(){
   try{
-    const [apps,res]=await Promise.all([
+    const [apps,res,hosts]=await Promise.all([
       fetch('/api/apps').then(r=>r.json()),
       fetch('/api/resources').then(r=>r.json()),
+      fetch('/api/hosts').then(r=>r.json()),
     ]);
     appsCache=apps.apps||[];resCache=res;
+    hostInfo={};for(const h of hosts.hosts||[])hostInfo[h.name]=h;
     renderSidebar();
     if(view==='hosts')renderHostsView();
   }catch{}
@@ -746,19 +757,25 @@ for(const b of document.querySelectorAll('nav button'))b.onclick=()=>setView(b.d
 async function renderHostsView(){
   const el=$('view-hosts');
   const cfgHosts=await fetch('/api/hosts').then(r=>r.json()).catch(()=>({hosts:[]}));
-  const hosts=resCache.hosts||[];
-  const addr={};for(const h of cfgHosts.hosts||[])addr[h.name]=h.address;
+  const byKey={};for(const h of resCache.hosts||[])byKey[h.key]=h;
+  const list=cfgHosts.hosts&&cfgHosts.hosts.length?cfgHosts.hosts
+    :(resCache.hosts||[]).map(h=>({name:h.key,connected:true}));
   let html='<h1>hosts <small>live samples, refreshed ~5s · not persisted</small></h1>';
-  if(!hosts.length)html+='<div class="card">no resource samples yet — is a Docker source connected?</div>';
-  for(const h of hosts){
-    const pct=h.mem_limit?Math.min(100,h.mem_bytes/h.mem_limit*100):0;
-    html+=`<div class="card"><h2>${esc(h.key)}</h2>
+  if(!list.length)html+='<div class="card">no hosts configured</div>';
+  for(const inf of list){
+    const h=byKey[inf.name];
+    const pct=h&&h.mem_limit?Math.min(100,h.mem_bytes/h.mem_limit*100):0;
+    const state=inf.connected
+      ?`<span style="color:var(--ok)">● connected</span> · ${inf.streams||0} log streams`
+      :`<span style="color:var(--err)">● disconnected</span>${inf.last_error?' — '+esc(inf.last_error):''}`;
+    html+=`<div class="card"><h2>${esc(inf.name)}</h2>
       <div class="kv">
-        <span class="k">address</span><span>${esc(addr[h.key]||'(local socket)')}</span>
-        <span class="k">containers</span><span>${h.instances}</span>
-        <span class="k">cpu</span><span>${h.cpu.toFixed(1)}%</span>
-        <span class="k">memory</span><span>${fmtBytes(h.mem_bytes)}${h.mem_limit?' / '+fmtBytes(h.mem_limit):''}
-          <div class="membar"><i style="width:${pct.toFixed(1)}%"></i></div></span>
+        <span class="k">state</span><span>${state}</span>
+        <span class="k">address</span><span>${esc(inf.address||'(local socket)')}</span>
+        <span class="k">containers</span><span>${h?h.instances:'—'}</span>
+        <span class="k">cpu</span><span>${h?h.cpu.toFixed(1)+'%':'—'}</span>
+        <span class="k">memory</span><span>${h?fmtBytes(h.mem_bytes)+(h.mem_limit?' / '+fmtBytes(h.mem_limit):''):'—'}
+          ${h?`<div class="membar"><i style="width:${pct.toFixed(1)}%"></i></div>`:''}</span>
       </div></div>`;
   }
   const apps=(resCache.apps||[]).slice().sort((a,b)=>b.cpu-a.cpu);

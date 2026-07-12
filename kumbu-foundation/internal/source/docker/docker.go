@@ -26,10 +26,12 @@ type Source struct {
 	now      func() time.Time
 	res      *resources.Store // optional: live CPU/mem sampling
 
-	mu       sync.Mutex
-	running  map[string]struct{} // instance id → streamer live
-	lastSent map[string]time.Time
-	idents   map[string]identInfo // instance id → resolved identity (cached)
+	mu        sync.Mutex
+	running   map[string]struct{} // instance id → streamer live
+	lastSent  map[string]time.Time
+	idents    map[string]identInfo // instance id → resolved identity (cached)
+	connected bool
+	lastErr   string
 }
 
 type identInfo struct{ app, name string }
@@ -62,11 +64,30 @@ func (s *Source) Name() string { return s.name }
 // SampleResources enables periodic CPU/mem polling into res.
 func (s *Source) SampleResources(res *resources.Store) { s.res = res }
 
+// State reports connection health (source.Stateful).
+func (s *Source) State() source.State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return source.State{Connected: s.connected, Streams: len(s.running), LastError: s.lastErr}
+}
+
+func (s *Source) setState(connected bool, err error) {
+	s.mu.Lock()
+	s.connected = connected
+	if err != nil {
+		s.lastErr = err.Error()
+	} else if connected {
+		s.lastErr = ""
+	}
+	s.mu.Unlock()
+}
+
 // Run connects, streams, and reconnects with backoff until ctx is cancelled.
 func (s *Source) Run(ctx context.Context, cp source.Checkpoints, out chan<- store.LogEvent) error {
 	backoff := time.Second
 	for {
 		err := s.connect(ctx, cp, out)
+		s.setState(false, err)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -105,6 +126,7 @@ func (s *Source) connect(ctx context.Context, cp source.Checkpoints, out chan<- 
 	if err != nil {
 		return err
 	}
+	s.setState(true, nil)
 
 	var wg sync.WaitGroup
 	start := func(id string) {

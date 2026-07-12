@@ -108,8 +108,11 @@ kumbu-foundation/                   the Go module
       memory/            in-memory Backend (dev/tests/demo)             [done]
       storetest/         conformance suite (RunConformance)            [done]
       sqlite/            default backend: WAL+FTS5+regexp(), keyset     [done]
+      postgres/          pgx, daily partitions, tsvector+GIN, COPY;
+                         conformance runs against dockerized pg (skips
+                         with -short or without docker)                 [done]
       backends/          blank-import aggregator                        [done]
-      postgres/  clickhouse/                                    [v0.2 / v0.3]
+      clickhouse/                                                     [v0.3]
     api/                 HTTP/JSON + SSE stream over Backend + Hub      [done]
       web/               the served SPA (index.html, embedded via fs.FS)
     source/              Source + Checkpoints seam                      [done]

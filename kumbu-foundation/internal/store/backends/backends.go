@@ -5,6 +5,7 @@
 package backends
 
 import (
-	_ "github.com/jsholdings/kumbu/internal/store/memory" // dev/demo
-	_ "github.com/jsholdings/kumbu/internal/store/sqlite" // default
+	_ "github.com/jsholdings/kumbu/internal/store/memory"   // dev/demo
+	_ "github.com/jsholdings/kumbu/internal/store/postgres" // bring-your-own
+	_ "github.com/jsholdings/kumbu/internal/store/sqlite"   // default
 )

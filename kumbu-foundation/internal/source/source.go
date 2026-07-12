@@ -28,3 +28,15 @@ type Source interface {
 type Checkpoints interface {
 	Since(host, instance string) (time.Time, bool)
 }
+
+// State is a source's connection health, for /api/hosts and the UI.
+type State struct {
+	Connected bool
+	Streams   int    // live per-instance streamers
+	LastError string // last connect/session error, "" when healthy
+}
+
+// Stateful is implemented by sources that can report their health.
+type Stateful interface {
+	State() State
+}

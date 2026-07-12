@@ -75,7 +75,6 @@ func run(cfgPath, listen string) error {
 	resolver := identity.Default{Label: cfg.IdentityLabel}
 	res := resources.NewStore()
 	srcs := make([]source.Source, 0, len(cfg.Hosts))
-	hosts := make([]api.HostInfo, 0, len(cfg.Hosts))
 	for _, h := range cfg.Hosts {
 		s, err := docker.New(h.Name, h.Address, resolver)
 		if err != nil {
@@ -83,7 +82,19 @@ func run(cfgPath, listen string) error {
 		}
 		s.SampleResources(res)
 		srcs = append(srcs, s)
-		hosts = append(hosts, api.HostInfo{Name: h.Name, Address: h.Address})
+	}
+	cfgHosts := cfg.Hosts
+	hostState := func() []api.HostInfo {
+		out := make([]api.HostInfo, 0, len(srcs))
+		for i, s := range srcs {
+			hi := api.HostInfo{Name: s.Name(), Address: cfgHosts[i].Address}
+			if st, ok := s.(source.Stateful); ok {
+				state := st.State()
+				hi.Connected, hi.Streams, hi.LastError = state.Connected, state.Streams, state.LastError
+			}
+			out = append(out, hi)
+		}
+		return out
 	}
 
 	h := hub.New()
@@ -102,7 +113,7 @@ func run(cfgPath, listen string) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           api.New(be, api.WithHub(h), api.WithHosts(hosts), api.WithVersion(version), api.WithResources(res)),
+		Handler:           api.New(be, api.WithHub(h), api.WithHostsFunc(hostState), api.WithVersion(version), api.WithResources(res)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	srvErr := make(chan error, 1)

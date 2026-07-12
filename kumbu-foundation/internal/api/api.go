@@ -23,15 +23,18 @@ var webFS embed.FS
 
 // HostInfo is one configured source as reported by /api/hosts.
 type HostInfo struct {
-	Name    string `json:"name"`
-	Address string `json:"address"`
+	Name      string `json:"name"`
+	Address   string `json:"address"`
+	Connected bool   `json:"connected"`
+	Streams   int    `json:"streams,omitempty"`
+	LastError string `json:"last_error,omitempty"`
 }
 
 // Server wires HTTP routes over a backend (history) and a hub (live).
 type Server struct {
 	be      store.Backend
 	hub     *hub.Hub
-	hosts   []HostInfo
+	hosts   func() []HostInfo
 	res     *resources.Store
 	version string
 	mux     *http.ServeMux
@@ -44,8 +47,14 @@ type Option func(*Server)
 // WithHub enables /api/stream live tail.
 func WithHub(h *hub.Hub) Option { return func(s *Server) { s.hub = h } }
 
-// WithHosts sets what /api/hosts reports.
-func WithHosts(hosts []HostInfo) Option { return func(s *Server) { s.hosts = hosts } }
+// WithHosts sets a static host list for /api/hosts.
+func WithHosts(hosts []HostInfo) Option {
+	return func(s *Server) { s.hosts = func() []HostInfo { return hosts } }
+}
+
+// WithHostsFunc sets a live host-state provider for /api/hosts — called per
+// request so connection state is always current.
+func WithHostsFunc(f func() []HostInfo) Option { return func(s *Server) { s.hosts = f } }
 
 // WithVersion overrides the version string in /api/health.
 func WithVersion(v string) Option { return func(s *Server) { s.version = v } }
@@ -113,7 +122,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	if s.hosts != nil {
-		out["sources"] = s.hosts
+		out["sources"] = s.hosts()
 	}
 	if s.hub != nil {
 		out["live"] = map[string]any{"subscribers": s.hub.Subscribers(), "dropped": s.hub.Dropped()}
@@ -122,9 +131,9 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) hostsHandler(w http.ResponseWriter, r *http.Request) {
-	hosts := s.hosts
-	if hosts == nil {
-		hosts = []HostInfo{}
+	hosts := []HostInfo{}
+	if s.hosts != nil {
+		hosts = s.hosts()
 	}
 	writeJSON(w, 200, map[string]any{"hosts": hosts})
 }
@@ -228,7 +237,7 @@ func (s *Server) values(w http.ResponseWriter, r *http.Request) {
 		}
 	case "host":
 		if s.hosts != nil {
-			for _, h := range s.hosts {
+			for _, h := range s.hosts() {
 				vals = append(vals, h.Name)
 			}
 		} else {
