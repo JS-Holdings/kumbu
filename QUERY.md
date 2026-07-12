@@ -138,6 +138,12 @@ connection refused
 This is what the search box does by default; users graduate to `{…}|=…` only
 when they want to scope or combine.
 
+> **Pulled forward:** the `level` label ships in v0.1 as an indexed column —
+> severity is detected at ingest (a structured line's `level`/`lvl`/`severity`
+> field, else a keyword scan) and normalized to
+> `fatal|error|warn|info|debug|trace`, so `{level="error"}` works everywhere.
+> The general field filters below remain v0.3.
+
 ### 3.4 Field filters (v0.3, structured logs)
 
 Once JSON log lines are parsed into `level` + `fields`:

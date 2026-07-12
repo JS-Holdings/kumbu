@@ -130,7 +130,8 @@ type LogEvent struct {
     Name      string    // human instance name (container name)
     Stream    Stream    // stdout | stderr
     Message   string    // the line, trailing newline stripped
-    // v0.3+: Level string, Fields map[string]any (parsed structured logs)
+    Level     string    // normalized severity — detected at ingest (JSON field or keyword), pulled forward from v0.3
+    // v0.3+: Fields map[string]any (parsed structured logs)
 }
 
 type Stream uint8
@@ -392,7 +393,8 @@ The API **is** the public contract (alongside config). Semver applies to it.
 | GET | `/api/query/validate?query=` | Parse only → `{ok, ast}` or `{ok:false, error, pos}` for live editor validation. |
 | GET | `/api/query/labels` | Selectable labels for autocomplete. |
 | GET | `/api/query/values?label=&q=` | Distinct values for a label (prefix-filtered) for autocomplete. |
-| GET | `/api/logs/histogram?query=&since=&until=&buckets=` | Volume-over-time buckets for the UI time-brush (v0.3). |
+| GET | `/api/logs/histogram?query=&since=&until=&buckets=` | Volume-over-time buckets for the UI time-brush (shipped early, in v0.1). |
+| GET | `/api/resources` | Live CPU/mem snapshot aggregated per app and per host (section 5.3). |
 | GET | `/metrics` | Prometheus (v0.4). |
 | POST | `/api/auth/login` · `/logout` · GET `/api/auth/me` | Session auth (v0.4, `AUTH.md`). |
 | GET/POST/PATCH/DELETE | `/api/users` · `/api/invites` · `/api/tokens` | Users, invitations, API tokens (v0.4, `AUTH.md`). |

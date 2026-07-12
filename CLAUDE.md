@@ -101,6 +101,8 @@ kumbu-foundation/                   the Go module
                          graceful drain) + -demo mode (synthetic, in-memory)
   internal/
     identity/            stable app-key resolver (the continuity feature) [done]
+    level/               ingest-time severity detection (JSON field or
+                         keyword → fatal…trace), stamped by the engine     [done]
     query/               kq lexer+parser, portable AST, time parsing   [done]
     store/               Backend interface, Caps, registry, matcher     [done]
       memory/            in-memory Backend (dev/tests/demo)             [done]
@@ -146,6 +148,7 @@ paths in the specs.
 ```
 {app="shop-api"}                     label selectors: = != =~ !~
 {app=~"web.*", stream="stderr"}
+{level="error"}                      ingest-detected severity (fatal…trace)
 {app="shop-api"} |= "timeout"        line filters: |= != |~ !~  (FTS / regex)
 {app="nginx"} |~ " 5\d\d "
 connection refused                   bare text → full-text search
