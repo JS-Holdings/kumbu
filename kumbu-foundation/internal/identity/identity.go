@@ -27,6 +27,7 @@ const (
 	composeProject = "com.docker.compose.project"
 	composeService = "com.docker.compose.service"
 	swarmService   = "com.docker.swarm.service.name"
+	testcontainers = "org.testcontainers"
 )
 
 // Default is the rule-chain resolver: explicit label → compose → swarm →
@@ -49,6 +50,12 @@ func (d Default) Resolve(m Meta) (app, service string) {
 	}
 	if v := m.Labels[swarmService]; v != "" {
 		return v, ""
+	}
+	// Testcontainers spawns hundreds of randomly-named one-shot containers
+	// (incl. its ryuk reaper); grouped they are one logical app, ungrouped
+	// they bury the real ones. Service = image basename for drill-down.
+	if m.Labels[testcontainers] == "true" {
+		return "testcontainers", ImageBase(m.Image)
 	}
 	if n := strings.TrimPrefix(m.Name, "/"); n != "" {
 		return StripReplica(n), ""

@@ -189,8 +189,9 @@ Default resolver, first match wins:
 | 1 | Explicit label `kumbu.app=<x>` (key configurable) | `kumbu.app=payments` → `payments` |
 | 2 | Compose labels `project` + `service` | `shop` + `api` → `shop/api` |
 | 3 | Swarm label `com.docker.swarm.service.name` | `stack_web` → `stack_web` |
-| 4 | Container name, trailing replica index stripped | `shop-api-1`, `shop-api-2` → `shop-api` |
-| 5 | Image basename (registry/port/tag/digest stripped) | `reg:5000/team/worker:3.1@sha256:…` → `worker` |
+| 4 | Testcontainers label `org.testcontainers=true` → grouped as `testcontainers` (service = image basename) | `zealous_euler` (postgres:16) → `testcontainers` / `postgres` |
+| 5 | Container name, trailing replica index stripped | `shop-api-1`, `shop-api-2` → `shop-api` |
+| 6 | Image basename (registry/port/tag/digest stripped) | `reg:5000/team/worker:3.1@sha256:…` → `worker` |
 
 Replica-index stripping matches trailing `-N`, `_N`, `.N`. Name is normalized
 (leading `/` removed). Rule 1 is the always-available manual override for

@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>kumbu — console</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   :root{
     --bg:#0b0e11; --panel:#11161b; --panel2:#0d1216; --line:#1d262e; --line2:#141b21;
@@ -11,29 +12,58 @@
   html,body{height:100%}
   body{margin:0;background:var(--bg);color:var(--fg);
     font:13px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-    display:grid;grid-template-columns:236px 1fr;overflow:hidden}
+    display:grid;grid-template-columns:46px 236px 1fr;overflow:hidden}
 
-  /* ── sidebar ── */
+  /* ── icon rail (Kibana-style nav) ── */
+  nav{background:#090c0f;border-right:1px solid var(--line);display:flex;
+    flex-direction:column;align-items:center;padding:8px 0;gap:2px}
+  nav .logo{width:28px;height:28px;margin-bottom:10px}
+  nav button{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center;
+    background:transparent;border:0;border-radius:8px;color:var(--dim2);font-size:16px}
+  nav button:hover{background:#0f1519;color:var(--fg)}
+  nav button.on{background:#0f1a1c;color:var(--teal);box-shadow:inset 0 0 0 1px #35c0c933}
+  nav .grow{flex:1}
+
+  /* ── scrollbars (thin, dark, everywhere) ── */
+  *{scrollbar-width:thin;scrollbar-color:#26313b transparent}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#26313b;border-radius:4px}
+  ::-webkit-scrollbar-thumb:hover{background:var(--teal-d)}
+  ::-webkit-scrollbar-corner{background:transparent}
+
+  /* ── sidebar: fixed brand + hosts, only the app list scrolls ── */
   aside{background:var(--panel2);border-right:1px solid var(--line);
-    display:flex;flex-direction:column;min-height:0;overflow-y:auto;scrollbar-width:thin}
-  .brand{font-weight:700;letter-spacing:.5px;padding:13px 14px;border-bottom:1px solid var(--line2)}
+    display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  .brand{flex:none;font-weight:700;letter-spacing:.5px;padding:13px 14px;border-bottom:1px solid var(--line2)}
   .brand b{color:var(--teal)}
-  .sect{font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim2);
-    padding:14px 14px 6px}
-  #appfilter{margin:0 10px 6px;background:#0a0d10;color:var(--fg);border:1px solid var(--line2);
+  .sect{flex:none;display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:.13em;
+    text-transform:uppercase;color:var(--dim2);padding:12px 14px 6px;cursor:pointer;user-select:none}
+  .sect:hover{color:var(--dim)}
+  .sect .tri{font-size:9px;transition:transform .15s}
+  .sect.closed .tri{transform:rotate(-90deg)}
+  .sect .cnt{margin-left:auto;background:#131a20;border:1px solid var(--line2);border-radius:9px;
+    padding:0 7px;font-size:10px;color:var(--dim);letter-spacing:0}
+  #hosts{flex:none;max-height:150px;overflow-y:auto}
+  #hosts.closed,#appwrap.closed{display:none}
+  #appwrap{flex:1;display:flex;flex-direction:column;min-height:0}
+  #appfilter{flex:none;margin:0 10px 6px;background:#0a0d10;color:var(--fg);border:1px solid var(--line2);
     border-radius:6px;padding:5px 9px;font:inherit;font-size:11px;outline:none}
   #appfilter:focus{border-color:var(--teal-d)}
-  .item{display:flex;align-items:center;gap:7px;width:100%;text-align:left;background:transparent;
-    border:0;border-left:2px solid transparent;color:var(--dim);padding:5px 12px;
-    font:inherit;font-size:12px;cursor:pointer}
+  #apps{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:8px}
+  .item{display:grid;grid-template-columns:9px 1fr auto;align-items:center;gap:7px;width:100%;
+    text-align:left;background:transparent;border:0;border-left:2px solid transparent;
+    color:var(--dim);padding:5px 12px 5px 12px;font:inherit;font-size:12px;cursor:pointer}
   .item:hover{background:#0f1519;color:var(--fg)}
   .item.on{border-left-color:var(--teal);color:var(--teal);background:#0f1a1c}
-  .item .dot{width:7px;height:7px;border-radius:50%;flex:none}
-  .item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .item .meta{font-size:10.5px;color:var(--dim2);white-space:nowrap}
+  .item .dot{width:7px;height:7px;border-radius:50%}
+  .item .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .meta{font-size:10.5px;color:var(--dim2);white-space:nowrap;text-align:right;
+    font-variant-numeric:tabular-nums}
   .item.on .meta{color:var(--teal-d)}
-  .host{padding:4px 14px;font-size:11.5px;color:var(--dim)}
-  .host .meta{color:var(--dim2);font-size:10.5px;display:block}
+  .host{display:grid;grid-template-columns:1fr auto;gap:4px;align-items:baseline;
+    padding:4px 14px;font-size:11.5px;color:var(--dim)}
+  .host .meta{color:var(--dim2);font-size:10.5px;text-align:right;font-variant-numeric:tabular-nums}
   .side-empty{color:var(--dim2);font-size:11px;padding:4px 14px}
 
   /* ── main column ── */
@@ -51,6 +81,18 @@
   #clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);
     border:0;background:transparent;color:var(--dim2);padding:4px 7px;font-size:14px}
   #clear:hover{color:var(--fg)}
+
+  /* query autocomplete */
+  #suggest{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:40;
+    background:var(--panel);border:1px solid var(--line);border-radius:9px;
+    box-shadow:0 10px 30px #0009;max-height:290px;overflow-y:auto}
+  #suggest[hidden]{display:none}
+  .sug{display:flex;gap:10px;align-items:baseline;padding:7px 12px;cursor:pointer}
+  .sug .what{color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sug .what b{color:var(--teal);font-weight:600}
+  .sug .why{color:var(--dim2);font-size:11px;margin-left:auto;white-space:nowrap}
+  .sug.sel,.sug:hover{background:#0f1a1c}
+  .sug.sel .why{color:var(--teal-d)}
   #live.on{border-color:var(--teal);color:var(--teal);box-shadow:0 0 0 1px #35c0c933 inset}
   #live.on::before{content:"● ";animation:blink 1.4s infinite}
   @keyframes blink{50%{opacity:.25}}
@@ -96,6 +138,11 @@
   #histo .sel{position:absolute;top:0;bottom:0;background:#35c0c922;
     border-left:1px solid var(--teal);border-right:1px solid var(--teal);pointer-events:none}
   #histo .cap{position:absolute;right:14px;top:2px;font-size:10px;color:var(--dim2);pointer-events:none}
+  #htip{position:fixed;z-index:50;background:var(--panel);border:1px solid var(--line);
+    border-radius:6px;padding:3px 9px;font-size:11px;color:var(--fg);pointer-events:none;
+    box-shadow:0 6px 18px #0008;white-space:nowrap}
+  #htip[hidden]{display:none}
+  #htip .n{color:var(--teal);font-weight:700}
 
   /* log viewport */
   main{flex:1;overflow-y:auto;overscroll-behavior:contain}
@@ -134,6 +181,25 @@
   .lvlchip{border:0;background:transparent;color:var(--dim);padding:0;font:inherit;font-size:12px;cursor:pointer}
   .lvlchip:hover{text-decoration:underline}
   .lvlchip .n{font-weight:700}
+
+  /* ── hosts / management views ── */
+  .view{flex:1;overflow-y:auto;padding:20px 24px}
+  .view h1{font-size:15px;margin:0 0 14px;color:var(--fg);font-weight:700}
+  .view h1 small{color:var(--dim2);font-weight:400;font-size:11px;margin-left:8px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:14px 16px;margin-bottom:14px}
+  .card h2{font-size:13px;margin:0 0 8px;color:var(--teal)}
+  .kv{display:grid;grid-template-columns:150px 1fr;gap:3px 14px;font-size:12px}
+  .kv .k{color:var(--dim2)}
+  .membar{height:6px;background:#0a0d10;border:1px solid var(--line2);border-radius:3px;overflow:hidden;margin-top:4px}
+  .membar i{display:block;height:100%;background:var(--teal-d)}
+  table.res{border-collapse:collapse;width:100%;font-size:12px}
+  table.res th{text-align:left;color:var(--dim2);font-weight:400;font-size:10.5px;
+    text-transform:uppercase;letter-spacing:.1em;padding:4px 10px;border-bottom:1px solid var(--line)}
+  table.res td{padding:4px 10px;border-bottom:1px solid var(--line2);
+    font-variant-numeric:tabular-nums}
+  table.res tr:hover td{background:#0e1317}
+  table.res .num{text-align:right}
   .lvlchip.error .n,.lvlchip.fatal .n{color:var(--err)}
   .lvlchip.warn .n{color:var(--warn)}
   .lvlchip.info .n{color:var(--teal-d)}
@@ -142,20 +208,32 @@
 </style></head>
 <body>
 
+<nav>
+  <img class="logo" src="/favicon.svg" alt="">
+  <button data-view="logs" class="on" title="logs — search &amp; live tail">≣</button>
+  <button data-view="hosts" title="hosts — resource metrics">▤</button>
+  <button data-view="about" title="management">⚙</button>
+  <span class="grow"></span>
+</nav>
+
 <aside>
   <div class="brand">ku<b>mbu</b></div>
-  <div class="sect">hosts</div>
+  <div class="sect" data-for="hosts"><span class="tri">▾</span> hosts <span class="cnt" id="hostcnt">0</span></div>
   <div id="hosts"><div class="side-empty">no samples yet…</div></div>
-  <div class="sect">applications</div>
-  <input id="appfilter" placeholder="filter apps…" spellcheck="false">
-  <div id="apps"><div class="side-empty">no apps yet…</div></div>
+  <div class="sect" data-for="appwrap"><span class="tri">▾</span> applications <span class="cnt" id="appcnt">0</span></div>
+  <div id="appwrap">
+    <input id="appfilter" placeholder="filter apps…" spellcheck="false">
+    <div id="apps"><div class="side-empty">no apps yet…</div></div>
+  </div>
 </aside>
 
 <div class="main">
   <header>
     <div class="qwrap">
-      <input id="q" placeholder='{app="shop-api"} |= "error"    ·    or just type words' spellcheck="false">
+      <input id="q" placeholder='{app="shop-api"} |= "error"    ·    or just type words'
+             spellcheck="false" autocomplete="off">
       <button id="clear" title="clear query">×</button>
+      <div id="suggest" hidden></div>
     </div>
     <button id="buildbtn" title="query builder">build</button>
     <div class="timewrap">
@@ -201,9 +279,12 @@
   </div>
 
   <div id="histo" title="log volume — drag to zoom"></div>
+  <div id="htip" hidden></div>
   <main id="out"></main>
   <button id="older">load older ↓</button>
   <div id="status"></div>
+  <div id="view-hosts" class="view" hidden></div>
+  <div id="view-about" class="view" hidden></div>
 </div>
 
 <script>
@@ -337,8 +418,7 @@ async function loadHisto(){
       const bar=document.createElement('div');
       bar.className='bar'+(c===max&&c>0?' hot':'');
       bar.style.height=(c?Math.max(2,Math.round(c/max*34)):1)+'px';
-      bar.title=`${new Date(ts).toLocaleString()} — ${c} lines`;
-      bar.dataset.ts=ts;
+      bar.dataset.ts=ts;bar.dataset.count=c;
       el.appendChild(bar);
     }
     const cap=document.createElement('span');cap.className='cap';
@@ -347,6 +427,19 @@ async function loadHisto(){
   }catch{}
 }
 function nearest(by,ts,w){for(const k in by){if(Math.abs(k-ts)<w/2)return by[k]}return 0}
+// hover tooltip: bucket count + time under the pointer
+$('histo').addEventListener('mousemove',e=>{
+  const b=e.target.closest('.bar');
+  const tip=$('htip');
+  if(!b){tip.hidden=true;return}
+  const ts=Number(b.dataset.ts),w=histoData?histoData.bucket_ms:0;
+  tip.innerHTML=`<span class="n">${b.dataset.count}</span> lines · `+
+    `${fmtT(ts)}–${fmtT(ts+w)}`;
+  tip.hidden=false;
+  tip.style.left=Math.min(e.clientX+12,window.innerWidth-tip.offsetWidth-8)+'px';
+  tip.style.top=(e.clientY+14)+'px';
+});
+$('histo').addEventListener('mouseleave',()=>{$('htip').hidden=true});
 // drag selection → custom from/to
 (()=>{
   const el=$('histo');let x0=null,sel=null;
@@ -462,15 +555,19 @@ function toggleApp(key){
 function renderSidebar(){
   const hostsEl=$('hosts');hostsEl.innerHTML='';
   const hosts=resCache.hosts||[];
+  $('hostcnt').textContent=hosts.length;
   if(!hosts.length)hostsEl.innerHTML='<div class="side-empty">no samples yet…</div>';
   for(const h of hosts){
     const div=document.createElement('div');div.className='host';
-    div.innerHTML=`${esc(h.key)} <span class="meta">cpu ${h.cpu.toFixed(1)}% · mem ${fmtBytes(h.mem_bytes)} · ${h.instances} containers</span>`;
+    div.innerHTML=`<span>${esc(h.key)}</span>`+
+      `<span class="meta">${h.cpu.toFixed(1)}% · ${fmtBytes(h.mem_bytes)} · ${h.instances}×</span>`;
+    div.title=`${h.key}: cpu ${h.cpu.toFixed(1)}%, mem ${fmtBytes(h.mem_bytes)} across ${h.instances} containers`;
     hostsEl.appendChild(div);
   }
   const appsEl=$('apps');appsEl.innerHTML='';
   const f=$('appfilter').value.trim().toLowerCase();
   const shown=appsCache.filter(a=>!f||a.key.toLowerCase().includes(f));
+  $('appcnt').textContent=f?`${shown.length}/${appsCache.length}`:appsCache.length;
   if(!shown.length)appsEl.innerHTML='<div class="side-empty">no apps'+(f?' match “'+esc(f)+'”':' yet')+'…</div>';
   for(const a of shown){ // /api/apps is most-recent-first
     const u=usage(a.key);
@@ -485,6 +582,8 @@ function renderSidebar(){
   }
   markActive();
 }
+for(const s of document.querySelectorAll('.sect'))
+  s.onclick=()=>{s.classList.toggle('closed');$(s.dataset.for).classList.toggle('closed')};
 async function refreshSidebar(){
   try{
     const [apps,res]=await Promise.all([
@@ -493,6 +592,7 @@ async function refreshSidebar(){
     ]);
     appsCache=apps.apps||[];resCache=res;
     renderSidebar();
+    if(view==='hosts')renderHostsView();
   }catch{}
 }
 $('appfilter').oninput=renderSidebar;
@@ -517,6 +617,100 @@ function refreshStatus(){
   };
 }
 
+// --- query-bar autocomplete (Kibana-style) ---
+const LABELS=['app','host','instance','service','stream','level'];
+const valCache={};
+async function labelValues(label){
+  const c=valCache[label];
+  if(c&&Date.now()-c.at<10000)return c.v;
+  try{
+    const d=await(await fetch(`/api/query/values?label=${label}`)).json();
+    valCache[label]={v:d.values||[],at:Date.now()};
+    return valCache[label].v;
+  }catch{return []}
+}
+let sugs=[],sugSel=-1;
+function sugContext(){
+  const el=$('q'),pos=el.selectionStart,s=el.value.slice(0,pos);
+  let m=s.match(/\{[^}]*?([a-z]+)\s*(=~|!~|!=|=)\s*"?([^",}]*)$/);
+  if(m&&LABELS.includes(m[1]))return{type:'value',label:m[1],prefix:m[3],start:pos-m[3].length,quoted:s.slice(0,pos-m[3].length).endsWith('"')};
+  m=s.match(/\{[^}"]*?([a-z_]*)$/);
+  if(m)return{type:'label',prefix:m[1],start:pos-m[1].length};
+  m=s.match(/(?:^|\s)([\w./-]*)$/);
+  if(m&&!s.includes('}'))return{type:'top',prefix:m[1],start:pos-m[1].length};
+  return null;
+}
+function hideSugs(){$('suggest').hidden=true;sugs=[];sugSel=-1}
+function showSugs(list){
+  sugs=list.slice(0,12);sugSel=sugs.length?0:-1;
+  const el=$('suggest');
+  if(!sugs.length){hideSugs();return}
+  el.innerHTML='';
+  sugs.forEach((s,i)=>{
+    const d=document.createElement('div');
+    d.className='sug'+(i===sugSel?' sel':'');
+    d.innerHTML=`<span class="what">${s.html}</span><span class="why">${esc(s.why)}</span>`;
+    d.onmousedown=e=>{e.preventDefault();acceptSug(s)};
+    el.appendChild(d);
+  });
+  el.hidden=false;
+}
+function acceptSug(s){
+  const el=$('q');
+  el.value=el.value.slice(0,s.start)+s.insert+el.value.slice(el.selectionStart);
+  const p=s.start+s.insert.length+(s.caretBack||0)*-1;
+  el.setSelectionRange(p,p);
+  hideSugs();el.focus();
+  if(s.retrigger)updateSugs();
+}
+function bold(v,prefix){
+  const i=v.toLowerCase().indexOf(prefix.toLowerCase());
+  if(i<0||!prefix)return esc(v);
+  return esc(v.slice(0,i))+'<b>'+esc(v.slice(i,i+prefix.length))+'</b>'+esc(v.slice(i+prefix.length));
+}
+async function updateSugs(){
+  const c=sugContext();
+  if(!c){hideSugs();return}
+  if(c.type==='value'){
+    const vals=await labelValues(c.label);
+    const hit=vals.filter(v=>v.toLowerCase().includes(c.prefix.toLowerCase()));
+    showSugs(hit.map(v=>{
+      const after=$('q').value.slice($('q').selectionStart);
+      let ins=(c.quoted?'':'"')+v;
+      if(!after.startsWith('"'))ins+='"';
+      if(!after.includes('}'))ins+='}';
+      return{start:c.start,insert:ins,html:bold(v,c.prefix),why:`${c.label} value`};
+    }));
+  }else if(c.type==='label'){
+    const hit=LABELS.filter(l=>l.startsWith(c.prefix.toLowerCase()));
+    showSugs(hit.map(l=>({start:c.start,insert:l+'="',html:bold(l,c.prefix),why:'label — filter by '+l,retrigger:true})));
+  }else{ // top level: apps first, then label snippets, then free text hint
+    const vals=await labelValues('app');
+    const list=vals.filter(v=>v.toLowerCase().includes(c.prefix.toLowerCase()))
+      .map(v=>({start:c.start,insert:`{app=${quoteVal(v)}} `,html:bold(v,c.prefix),why:'filter results to this app'}));
+    for(const l of LABELS)
+      if(l.startsWith(c.prefix.toLowerCase())&&c.prefix)
+        list.push({start:c.start,insert:`{${l}="`,html:bold(l,c.prefix),why:'label — filter by '+l,retrigger:true});
+    showSugs(list);
+  }
+}
+let sugTimer=null;
+$('q').addEventListener('input',()=>{clearTimeout(sugTimer);sugTimer=setTimeout(updateSugs,120)});
+$('q').addEventListener('blur',()=>setTimeout(hideSugs,150));
+$('q').addEventListener('keydown',e=>{
+  if(!$('suggest').hidden&&sugs.length){
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      e.preventDefault();
+      sugSel=(sugSel+(e.key==='ArrowDown'?1:sugs.length-1))%sugs.length;
+      document.querySelectorAll('.sug').forEach((el,i)=>el.classList.toggle('sel',i===sugSel));
+      return;
+    }
+    if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();acceptSug(sugs[sugSel]);return}
+    if(e.key==='Escape'){hideSugs();return}
+  }
+  if(e.key==='Enter'){stopLive();run()}
+});
+
 // --- query builder ---
 $('buildbtn').onclick=()=>{
   $('builder').classList.toggle('open');
@@ -535,9 +729,71 @@ $('b-value').addEventListener('keydown',e=>{if(e.key==='Enter')$('b-add-label').
 $('b-add-line').onclick=()=>{const v=$('b-text').value.trim();if(v){addLine($('b-lineop').value,v);$('b-text').value=''}};
 $('b-text').addEventListener('keydown',e=>{if(e.key==='Enter')$('b-add-line').click()});
 
+// --- views: logs / hosts / management (icon rail) ---
+let view='logs';
+const logsEls=()=>[document.querySelector('header'),$('builder'),$('histo'),$('out'),$('older'),$('status')];
+function setView(v){
+  view=v;
+  for(const b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.dataset.view===v);
+  for(const el of logsEls())el.style.display=(v==='logs')?'':'none';
+  $('view-hosts').hidden=v!=='hosts';
+  $('view-about').hidden=v!=='about';
+  if(v==='hosts')renderHostsView();
+  if(v==='about')renderAboutView();
+}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>setView(b.dataset.view);
+
+async function renderHostsView(){
+  const el=$('view-hosts');
+  const cfgHosts=await fetch('/api/hosts').then(r=>r.json()).catch(()=>({hosts:[]}));
+  const hosts=resCache.hosts||[];
+  const addr={};for(const h of cfgHosts.hosts||[])addr[h.name]=h.address;
+  let html='<h1>hosts <small>live samples, refreshed ~5s · not persisted</small></h1>';
+  if(!hosts.length)html+='<div class="card">no resource samples yet — is a Docker source connected?</div>';
+  for(const h of hosts){
+    const pct=h.mem_limit?Math.min(100,h.mem_bytes/h.mem_limit*100):0;
+    html+=`<div class="card"><h2>${esc(h.key)}</h2>
+      <div class="kv">
+        <span class="k">address</span><span>${esc(addr[h.key]||'(local socket)')}</span>
+        <span class="k">containers</span><span>${h.instances}</span>
+        <span class="k">cpu</span><span>${h.cpu.toFixed(1)}%</span>
+        <span class="k">memory</span><span>${fmtBytes(h.mem_bytes)}${h.mem_limit?' / '+fmtBytes(h.mem_limit):''}
+          <div class="membar"><i style="width:${pct.toFixed(1)}%"></i></div></span>
+      </div></div>`;
+  }
+  const apps=(resCache.apps||[]).slice().sort((a,b)=>b.cpu-a.cpu);
+  if(apps.length){
+    html+='<div class="card"><h2>applications by usage</h2><table class="res"><tr><th>app</th><th class="num">instances</th><th class="num">cpu</th><th class="num">memory</th></tr>';
+    for(const a of apps)
+      html+=`<tr><td>${esc(a.key)}</td><td class="num">${a.instances}</td><td class="num">${a.cpu.toFixed(1)}%</td><td class="num">${fmtBytes(a.mem_bytes)}</td></tr>`;
+    html+='</table></div>';
+  }
+  el.innerHTML=html;
+}
+async function renderAboutView(){
+  const el=$('view-about');
+  const h=await fetch('/api/health').then(r=>r.json()).catch(()=>({}));
+  const c=h.caps||{};
+  el.innerHTML=`<h1>management</h1>
+    <div class="card"><h2>instance</h2><div class="kv">
+      <span class="k">version</span><span>${esc(h.version||'?')}</span>
+      <span class="k">full-text search</span><span>${h.fts?'FTS5 (native)':'substring fallback'}</span>
+      <span class="k">regex</span><span>${c.regex?'yes':'no'}</span>
+      <span class="k">histogram</span><span>${c.histogram?'yes':'no'}</span>
+      <span class="k">live subscribers</span><span>${h.live?h.live.subscribers:0}</span>
+      <span class="k">live lines dropped</span><span>${h.live?h.live.dropped:0}</span>
+    </div></div>
+    <div class="card"><h2>sources</h2><div class="kv">${
+      (h.sources||[]).map(s=>`<span class="k">${esc(s.name)}</span><span>${esc(s.address||'(local socket)')}</span>`).join('')||'<span class="k">none</span><span></span>'
+    }</div></div>
+    <div class="card"><h2>users &amp; access</h2>
+      <div style="color:var(--dim)">Auth is off — kumbu is open on this address. User management,
+      invitations, roles and API tokens arrive in v0.4 (AUTH.md); until then bind to
+      localhost or put a reverse proxy in front.</div></div>`;
+}
+
 // --- wiring ---
-$('clear').onclick=()=>{$('q').value='';$('q').classList.remove('bad');stopLive();run();$('q').focus()};
-$('q').addEventListener('keydown',e=>{if(e.key==='Enter'){stopLive();run()}});
+$('clear').onclick=()=>{$('q').value='';$('q').classList.remove('bad');hideSugs();stopLive();run();$('q').focus()};
 $('stream').onchange=()=>{stopLive();run()};
 $('live').onclick=toggleLive;
 

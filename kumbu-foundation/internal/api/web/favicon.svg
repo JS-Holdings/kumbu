@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- kumbu mark: a "k" drawn as log strokes, teal on the console dark,
+       with the stderr-red dot at the tail — logs, live. -->
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#0b0e11" stroke="#1d262e" stroke-width="2"/>
+  <g stroke="#35c0c9" stroke-width="9" stroke-linecap="round" fill="none">
+    <path d="M20 14 V50"/>
+    <path d="M23 33 L42 15"/>
+    <path d="M23 31 L42 49"/>
+  </g>
+  <circle cx="49" cy="50" r="6" fill="#e0574f"/>
+</svg>

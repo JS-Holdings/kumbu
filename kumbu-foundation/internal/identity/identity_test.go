@@ -21,6 +21,11 @@ func TestResolve(t *testing.T) {
 			Name:   "/stack_web.1.abcdef",
 			Labels: map[string]string{swarmService: "stack_web"},
 		}, "stack_web", ""},
+		{"testcontainers grouped", Meta{
+			Name:   "/zealous_euler",
+			Image:  "postgres:16",
+			Labels: map[string]string{testcontainers: "true"},
+		}, "testcontainers", "postgres"},
 		{"name with replica stripped", Meta{Name: "/shop-api-2"}, "shop-api", ""},
 		{"name underscore replica", Meta{Name: "shop_api_10"}, "shop_api", ""},
 		{"name dot replica", Meta{Name: "worker.3"}, "worker", ""},
