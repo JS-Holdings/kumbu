@@ -5,18 +5,41 @@
   :root{
     --bg:#0b0e11; --panel:#11161b; --panel2:#0d1216; --line:#1d262e; --line2:#141b21;
     --fg:#d6dee5; --dim:#7c8894; --dim2:#5a6570; --teal:#35c0c9; --teal-d:#1f7d83;
-    --err:#e0574f; --ok:#4fd08a;
+    --err:#e0574f; --warn:#e0a54f; --ok:#4fd08a;
   }
   *{box-sizing:border-box}
   html,body{height:100%}
   body{margin:0;background:var(--bg);color:var(--fg);
     font:13px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-    display:flex;flex-direction:column;overflow:hidden}
+    display:grid;grid-template-columns:236px 1fr;overflow:hidden}
 
-  /* header */
+  /* ── sidebar ── */
+  aside{background:var(--panel2);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;min-height:0;overflow-y:auto;scrollbar-width:thin}
+  .brand{font-weight:700;letter-spacing:.5px;padding:13px 14px;border-bottom:1px solid var(--line2)}
+  .brand b{color:var(--teal)}
+  .sect{font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim2);
+    padding:14px 14px 6px}
+  #appfilter{margin:0 10px 6px;background:#0a0d10;color:var(--fg);border:1px solid var(--line2);
+    border-radius:6px;padding:5px 9px;font:inherit;font-size:11px;outline:none}
+  #appfilter:focus{border-color:var(--teal-d)}
+  .item{display:flex;align-items:center;gap:7px;width:100%;text-align:left;background:transparent;
+    border:0;border-left:2px solid transparent;color:var(--dim);padding:5px 12px;
+    font:inherit;font-size:12px;cursor:pointer}
+  .item:hover{background:#0f1519;color:var(--fg)}
+  .item.on{border-left-color:var(--teal);color:var(--teal);background:#0f1a1c}
+  .item .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .item .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .item .meta{font-size:10.5px;color:var(--dim2);white-space:nowrap}
+  .item.on .meta{color:var(--teal-d)}
+  .host{padding:4px 14px;font-size:11.5px;color:var(--dim)}
+  .host .meta{color:var(--dim2);font-size:10.5px;display:block}
+  .side-empty{color:var(--dim2);font-size:11px;padding:4px 14px}
+
+  /* ── main column ── */
+  .main{display:flex;flex-direction:column;min-width:0;min-height:0}
   header{display:flex;gap:8px;align-items:center;padding:10px 14px;
     border-bottom:1px solid var(--line);background:var(--panel);flex:none}
-  .brand{font-weight:700;letter-spacing:.5px;margin-right:4px}.brand b{color:var(--teal)}
   select,button{background:#0a0d10;color:var(--fg);border:1px solid var(--line);
     border-radius:7px;padding:8px 11px;font:inherit;cursor:pointer}
   select:hover,button:hover{border-color:var(--teal-d)}
@@ -24,6 +47,7 @@
   #q{width:100%;background:#0a0d10;color:var(--fg);border:1px solid var(--line);
     border-radius:7px;padding:8px 30px 8px 11px;font:inherit;outline:none}
   #q:focus{border-color:var(--teal-d)}
+  #q.bad{border-color:var(--err)}
   #clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);
     border:0;background:transparent;color:var(--dim2);padding:4px 7px;font-size:14px}
   #clear:hover{color:var(--fg)}
@@ -31,6 +55,26 @@
   #live.on::before{content:"● ";animation:blink 1.4s infinite}
   @keyframes blink{50%{opacity:.25}}
   #buildbtn.on{border-color:var(--teal-d);color:var(--teal)}
+
+  /* time range popover */
+  .timewrap{position:relative}
+  #timebtn{white-space:nowrap}
+  #timepop{position:absolute;top:calc(100% + 6px);right:0;z-index:30;display:flex;
+    background:var(--panel);border:1px solid var(--line);border-radius:9px;
+    box-shadow:0 10px 30px #0009}
+  #timepop[hidden]{display:none}
+  #timepop .quick{display:flex;flex-direction:column;border-right:1px solid var(--line);
+    min-width:130px;padding:6px}
+  #timepop .quick button{background:transparent;border:0;color:var(--dim);text-align:left;
+    padding:7px 10px;border-radius:6px}
+  #timepop .quick button:hover{background:#0f1519;color:var(--fg)}
+  #timepop .quick button.on{color:var(--teal);background:#0f1a1c}
+  #timepop .custom{padding:13px;display:flex;flex-direction:column;gap:6px;min-width:240px}
+  #timepop .custom label{font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--dim2)}
+  #timepop .custom input{background:#080b0e;color:var(--fg);border:1px solid var(--line);
+    border-radius:6px;padding:8px 10px;font:inherit;outline:none;color-scheme:dark}
+  #timepop .custom input:focus{border-color:var(--teal-d)}
+  #applyrange{margin-top:6px;color:var(--teal)}
 
   /* query builder */
   #builder{display:none;flex:none;background:var(--panel2);border-bottom:1px solid var(--line);
@@ -43,26 +87,34 @@
   #builder input:focus{border-color:var(--teal-d)}
   #builder .add{color:var(--teal)}
 
-  /* app chips */
-  #chips{display:flex;gap:6px;align-items:center;padding:7px 14px;overflow-x:auto;
-    border-bottom:1px solid var(--line2);background:var(--panel2);flex:none;scrollbar-width:thin}
-  .chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);
-    border:1px solid var(--line);border-radius:14px;padding:3px 10px;cursor:pointer;
-    white-space:nowrap;background:transparent}
-  .chip:hover{border-color:var(--teal-d);color:var(--fg)}
-  .chip.on{border-color:var(--teal);color:var(--teal)}
-  .chip .dot{width:7px;height:7px;border-radius:50%;flex:none}
-  .chip .res{color:var(--dim2)}
-  .chip.on .res{color:var(--teal-d)}
+  /* histogram strip */
+  #histo{flex:none;display:flex;align-items:flex-end;gap:1px;height:44px;
+    padding:6px 14px 2px;border-bottom:1px solid var(--line2);background:var(--panel2);
+    cursor:crosshair;user-select:none;position:relative}
+  #histo .bar{flex:1;background:var(--teal-d);min-height:1px;opacity:.75;border-radius:1px 1px 0 0}
+  #histo .bar.hot{background:var(--teal);opacity:1}
+  #histo .sel{position:absolute;top:0;bottom:0;background:#35c0c922;
+    border-left:1px solid var(--teal);border-right:1px solid var(--teal);pointer-events:none}
+  #histo .cap{position:absolute;right:14px;top:2px;font-size:10px;color:var(--dim2);pointer-events:none}
 
   /* log viewport */
   main{flex:1;overflow-y:auto;overscroll-behavior:contain}
-  .row{display:grid;grid-template-columns:70px 140px 1fr;gap:12px;padding:2px 14px;align-items:start}
+  .row{display:grid;grid-template-columns:70px 40px 140px 1fr;gap:10px;padding:2px 14px;
+    align-items:start;position:relative}
   .row:hover{background:#0e1317}
   .row .t{color:var(--dim2);font-size:12px;white-space:nowrap}
+  .lvl{font-size:10px;font-weight:700;letter-spacing:.06em;align-self:start;padding-top:2px}
+  .lvl.fatal,.lvl.error{color:var(--err)}
+  .lvl.warn{color:var(--warn)}
+  .lvl.info{color:var(--teal-d)}
+  .lvl.debug,.lvl.trace{color:var(--dim2)}
   .badge{align-self:start;font-size:10.5px;font-weight:600;color:#03120f;padding:1px 7px;
     border-radius:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px}
   .msg{white-space:pre-wrap;word-break:break-word}
+  .row .copy{position:absolute;right:8px;top:1px;display:none;border:1px solid var(--line);
+    background:var(--panel);color:var(--dim);padding:1px 7px;font-size:11px;border-radius:5px}
+  .row:hover .copy{display:block}
+  .row .copy:hover{color:var(--teal);border-color:var(--teal-d)}
   .row.stderr{background:#170f0e33;box-shadow:inset 2px 0 0 var(--err)}
   .row.stderr .msg{color:#f2b5b0}
   .row.fresh{animation:flash .8s ease-out}
@@ -73,61 +125,86 @@
   mark{background:#35c0c933;color:var(--teal)}
 
   /* status bar */
-  #status{display:flex;gap:18px;align-items:center;padding:7px 14px;flex:none;
+  #status{display:flex;gap:16px;align-items:center;padding:7px 14px;flex:none;
     border-top:1px solid var(--line);background:var(--panel);color:var(--dim);font-size:12px;
-    overflow-x:auto;white-space:nowrap}
+    overflow:hidden;white-space:nowrap}
   #status .k{color:var(--dim2)}
   #status .teal{color:var(--teal)}
   #status .spacer{flex:1}
+  .lvlchip{border:0;background:transparent;color:var(--dim);padding:0;font:inherit;font-size:12px;cursor:pointer}
+  .lvlchip:hover{text-decoration:underline}
+  .lvlchip .n{font-weight:700}
+  .lvlchip.error .n,.lvlchip.fatal .n{color:var(--err)}
+  .lvlchip.warn .n{color:var(--warn)}
+  .lvlchip.info .n{color:var(--teal-d)}
+  #export{border:0;background:transparent;color:var(--dim2);padding:0;font:inherit;font-size:12px}
+  #export:hover{color:var(--teal);text-decoration:underline}
 </style></head>
 <body>
 
-<header>
-  <span class="brand">ku<b>mbu</b></span>
-  <div class="qwrap">
-    <input id="q" placeholder='{app="shop-api"} |= "error"    ·    or just type words' spellcheck="false">
-    <button id="clear" title="clear query">×</button>
-  </div>
-  <button id="buildbtn" title="query builder">build</button>
-  <select id="range" title="time range">
-    <option value="15m">15m</option><option value="1h">1h</option><option value="6h">6h</option>
-    <option value="24h" selected>24h</option><option value="7d">7d</option><option value="">all</option>
-  </select>
-  <select id="stream" title="stream"><option value="">all</option><option value="stdout">stdout</option><option value="stderr">stderr</option></select>
-  <button id="live" title="follow new lines live (SSE)">live</button>
-</header>
+<aside>
+  <div class="brand">ku<b>mbu</b></div>
+  <div class="sect">hosts</div>
+  <div id="hosts"><div class="side-empty">no samples yet…</div></div>
+  <div class="sect">applications</div>
+  <input id="appfilter" placeholder="filter apps…" spellcheck="false">
+  <div id="apps"><div class="side-empty">no apps yet…</div></div>
+</aside>
 
-<div id="builder">
-  <div class="rowb">
-    <span class="cap">label filter</span>
-    <select id="b-label">
-      <option value="app">app</option><option value="host">host</option>
-      <option value="instance">instance</option><option value="stream">stream</option>
-      <option value="level" disabled>level (v0.3 — structured logs)</option>
-    </select>
-    <select id="b-op">
-      <option value="=">= equals</option><option value="!=">≠ not equals</option>
-      <option value="=~">=~ regex</option><option value="!~">!~ not regex</option>
-    </select>
-    <input id="b-value" list="b-values" placeholder="value…">
-    <datalist id="b-values"></datalist>
-    <button class="add" id="b-add-label">+ add</button>
+<div class="main">
+  <header>
+    <div class="qwrap">
+      <input id="q" placeholder='{app="shop-api"} |= "error"    ·    or just type words' spellcheck="false">
+      <button id="clear" title="clear query">×</button>
+    </div>
+    <button id="buildbtn" title="query builder">build</button>
+    <div class="timewrap">
+      <button id="timebtn">last 24h ▾</button>
+      <div id="timepop" hidden>
+        <div class="quick" id="quickranges"></div>
+        <div class="custom">
+          <label>from</label><input id="t-from" type="datetime-local" step="1">
+          <label>to</label><input id="t-to" type="datetime-local" step="1">
+          <button id="applyrange">apply range</button>
+        </div>
+      </div>
+    </div>
+    <select id="stream" title="stream"><option value="">all</option><option value="stdout">stdout</option><option value="stderr">stderr</option></select>
+    <button id="live" title="follow new lines live (SSE)">live</button>
+  </header>
+
+  <div id="builder">
+    <div class="rowb">
+      <span class="cap">label filter</span>
+      <select id="b-label">
+        <option value="app">app</option><option value="host">host</option>
+        <option value="instance">instance</option><option value="stream">stream</option>
+        <option value="level">level</option>
+      </select>
+      <select id="b-op">
+        <option value="=">= equals</option><option value="!=">≠ not equals</option>
+        <option value="=~">=~ regex</option><option value="!~">!~ not regex</option>
+      </select>
+      <input id="b-value" list="b-values" placeholder="value…">
+      <datalist id="b-values"></datalist>
+      <button class="add" id="b-add-label">+ add</button>
+    </div>
+    <div class="rowb">
+      <span class="cap">line filter</span>
+      <select id="b-lineop">
+        <option value="|=">contains</option><option value="!=">does not contain</option>
+        <option value="|~">matches regex</option><option value="!~">does not match regex</option>
+      </select>
+      <input id="b-text" placeholder='text or pattern…'>
+      <button class="add" id="b-add-line">+ add</button>
+    </div>
   </div>
-  <div class="rowb">
-    <span class="cap">line filter</span>
-    <select id="b-lineop">
-      <option value="|=">contains</option><option value="!=">does not contain</option>
-      <option value="|~">matches regex</option><option value="!~">does not match regex</option>
-    </select>
-    <input id="b-text" placeholder='text or pattern…'>
-    <button class="add" id="b-add-line">+ add</button>
-  </div>
+
+  <div id="histo" title="log volume — drag to zoom"></div>
+  <main id="out"></main>
+  <button id="older">load older ↓</button>
+  <div id="status"></div>
 </div>
-
-<div id="chips"></div>
-<main id="out"></main>
-<button id="older">load older ↓</button>
-<div id="status"></div>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -136,6 +213,33 @@ function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 function hl(s,q){if(!q)return esc(s);try{return esc(s).replace(new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig'),'<mark>$1</mark>')}catch{return esc(s)}}
 function fmtBytes(n){if(!n)return'0';const u=['B','K','M','G','T'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}return(n<10?n.toFixed(1):Math.round(n))+u[i]}
 function fmtT(ts){return new Date(ts).toLocaleTimeString('en-GB')}
+const LVL={fatal:'FTL',error:'ERR',warn:'WRN',info:'INF',debug:'DBG',trace:'TRC'};
+
+// --- time range state ---
+const PRESETS=[['15m','last 15m'],['1h','last 1h'],['6h','last 6h'],['24h','last 24h'],['7d','last 7d'],['','all time']];
+let range={since:'24h',until:'',label:'last 24h'};
+function toLocalInput(d){const p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`}
+function setRange(r){range=r;$('timebtn').textContent=r.label+' ▾';closeTimepop();stopLive();run()}
+function renderQuick(){
+  const el=$('quickranges');el.innerHTML='';
+  for(const [v,label] of PRESETS){
+    const b=document.createElement('button');
+    b.textContent=label;
+    b.classList.toggle('on',range.since===v&&!range.until);
+    b.onclick=()=>setRange({since:v,until:'',label});
+    el.appendChild(b);
+  }
+}
+function closeTimepop(){$('timepop').hidden=true}
+$('timebtn').onclick=e=>{e.stopPropagation();renderQuick();$('timepop').hidden=!$('timepop').hidden};
+document.addEventListener('click',e=>{if(!e.target.closest('.timewrap'))closeTimepop()});
+$('applyrange').onclick=()=>{
+  const f=$('t-from').value,t=$('t-to').value;
+  if(!f&&!t)return;
+  const lbl=(f?f.replace('T',' '):'…')+' → '+(t?t.replace('T',' '):'now');
+  setRange({since:f,until:t,label:lbl});
+};
 
 // --- query text helpers ---
 function buildQuery(){
@@ -146,7 +250,6 @@ function buildQuery(){
 }
 function term(q){return (q.match(/"([^"]+)"/)||[])[1]||(q.startsWith('{')?'':q)}
 function quoteVal(v){return '"'+v.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"'}
-// insert a matcher into the selector (creating one if absent)
 function addMatcher(label,op,value){
   let q=$('q').value.trim();
   const m=`${label}${op}${quoteVal(value)}`;
@@ -165,51 +268,156 @@ function addLine(op,text){
   stopLive();run();
 }
 
+// --- inline validation (red border while the query doesn't parse) ---
+let vTimer=null;
+$('q').addEventListener('input',()=>{
+  clearTimeout(vTimer);
+  vTimer=setTimeout(async()=>{
+    const v=$('q').value.trim();
+    if(!v){$('q').classList.remove('bad');$('q').title='';return}
+    try{
+      const d=await(await fetch('/api/query/validate?query='+encodeURIComponent(v))).json();
+      $('q').classList.toggle('bad',!d.ok);
+      $('q').title=d.ok?'':(d.error||'parse error');
+    }catch{}
+  },250);
+});
+
 // --- rendering ---
+const lvlCounts={};
 function render(e,t){
   const div=document.createElement('div');
   div.className='row'+(e.stream==='stderr'?' stderr':'');
+  const lvl=e.level?`<span class="lvl ${e.level}" title="level ${e.level} — click to filter">${LVL[e.level]||e.level}</span>`:'<span class="lvl"></span>';
   div.innerHTML=
-    `<span class="t" title="${new Date(e.ts).toISOString()}">${fmtT(e.ts)}</span>`+
+    `<span class="t" title="${new Date(e.ts).toISOString()}">${fmtT(e.ts)}</span>`+lvl+
     `<span class="badge" title="${esc(e.name)} · ${esc(e.instance.slice(0,12))} · ${esc(e.host)}" `+
       `style="background:hsl(${hue(e.instance)} 68% 60%)">${esc(e.name||e.instance.slice(0,12))}</span>`+
-    `<span class="msg">${hl(e.message,t)}</span>`;
+    `<span class="msg">${hl(e.message,t)}</span>`+
+    `<button class="copy" title="copy line">⧉</button>`;
+  div.querySelector('.copy').onclick=ev=>{
+    ev.stopPropagation();
+    navigator.clipboard.writeText(e.message).then(()=>{
+      ev.target.textContent='✓';setTimeout(()=>ev.target.textContent='⧉',900);
+    });
+  };
+  const lv=div.querySelector('.lvl');
+  if(e.level&&lv)lv.onclick=()=>addMatcher('level','=',e.level);
   return div;
 }
-function setStatus(parts){$('status').innerHTML=parts.join('')}
+// double-click a word in a message → pivot: search it across all apps
+$('out')?.addEventListener?.('dblclick',()=>{});
+document.addEventListener('dblclick',e=>{
+  if(!e.target.closest('.msg'))return;
+  const w=(window.getSelection()+'').trim();
+  if(w&&w.length>=3&&!w.includes(' '))addLine('|=',w);
+});
+
+// --- histogram strip (drag to zoom) ---
+let histoData=null;
+async function loadHisto(){
+  const {query}=buildQuery();
+  const u=new URL('/api/logs/histogram',location);
+  u.searchParams.set('query',query);
+  if(range.since)u.searchParams.set('since',range.since);
+  if(range.until)u.searchParams.set('until',range.until);
+  u.searchParams.set('buckets','90');
+  try{
+    const d=await(await fetch(u)).json();
+    if(d.error){$('histo').innerHTML='';return}
+    histoData=d;
+    const el=$('histo');el.innerHTML='';
+    const by={};for(const b of d.buckets)by[b.ts]=b.count;
+    let max=1;for(const b of d.buckets)max=Math.max(max,b.count);
+    const n=Math.max(1,Math.round((d.to-d.from)/d.bucket_ms));
+    let total=0;
+    for(let i=0;i<n;i++){
+      const ts=d.from+i*d.bucket_ms, c=by[ts]||nearest(by,ts,d.bucket_ms);
+      total+=c;
+      const bar=document.createElement('div');
+      bar.className='bar'+(c===max&&c>0?' hot':'');
+      bar.style.height=(c?Math.max(2,Math.round(c/max*34)):1)+'px';
+      bar.title=`${new Date(ts).toLocaleString()} — ${c} lines`;
+      bar.dataset.ts=ts;
+      el.appendChild(bar);
+    }
+    const cap=document.createElement('span');cap.className='cap';
+    cap.textContent=`${total} lines over range`;
+    el.appendChild(cap);
+  }catch{}
+}
+function nearest(by,ts,w){for(const k in by){if(Math.abs(k-ts)<w/2)return by[k]}return 0}
+// drag selection → custom from/to
+(()=>{
+  const el=$('histo');let x0=null,sel=null;
+  const tsAt=x=>{
+    if(!histoData)return null;
+    const r=el.getBoundingClientRect();
+    const frac=Math.min(1,Math.max(0,(x-r.left-14)/(r.width-28)));
+    return histoData.from+frac*(histoData.to-histoData.from);
+  };
+  el.addEventListener('mousedown',e=>{
+    x0=e.clientX;sel=document.createElement('div');sel.className='sel';el.appendChild(sel);
+  });
+  window.addEventListener('mousemove',e=>{
+    if(x0===null||!sel)return;
+    const r=el.getBoundingClientRect();
+    const a=Math.min(x0,e.clientX)-r.left,b=Math.max(x0,e.clientX)-r.left;
+    sel.style.left=a+'px';sel.style.width=(b-a)+'px';
+  });
+  window.addEventListener('mouseup',e=>{
+    if(x0===null)return;
+    const from=tsAt(Math.min(x0,e.clientX)),to=tsAt(Math.max(x0,e.clientX));
+    const moved=Math.abs(e.clientX-x0)>8;
+    x0=null;sel?.remove();sel=null;
+    if(!moved||from===null||to===null||to-from<1000)return;
+    const f=new Date(from),t=new Date(to);
+    $('t-from').value=toLocalInput(f);$('t-to').value=toLocalInput(t);
+    setRange({since:toLocalInput(f),until:toLocalInput(t),
+      label:fmtT(from)+' → '+fmtT(to)});
+  });
+})();
 
 // --- search + keyset pagination ---
-let cursor=null,statsLine='';
+let cursor=null,statsLine='',rowsCache=[];
+function countLevels(rows,reset){
+  if(reset)for(const k in lvlCounts)delete lvlCounts[k];
+  for(const e of rows)if(e.level)lvlCounts[e.level]=(lvlCounts[e.level]||0)+1;
+}
 async function run(){
-  const {q,query}=buildQuery(), since=$('range').value;
+  const {q,query}=buildQuery();
   const u=new URL('/api/logs',location);
   u.searchParams.set('query',query);
-  if(since)u.searchParams.set('since',since);
+  if(range.since)u.searchParams.set('since',range.since);
+  if(range.until)u.searchParams.set('until',range.until);
   u.searchParams.set('limit','300');
   const r=await fetch(u);const d=await r.json();
-  const out=$('out');out.innerHTML='';cursor=null;
+  const out=$('out');out.innerHTML='';cursor=null;rowsCache=[];
   if(d.error){statsLine=`<span style="color:var(--err)">error: ${esc(d.error)} — ${esc(d.detail||'')}</span>`;refreshStatus();return}
   if(!d.logs.length)out.innerHTML='<div class="empty">no matches in this range</div>';
+  rowsCache=d.logs;countLevels(d.logs,true);
   for(const e of d.logs)out.appendChild(render(e,term(q)));
   cursor=d.cursor||null;$('older').classList.toggle('show',!!cursor);
   const s=d.stats;
   statsLine=`<span><span class="k">lines</span> ${s.rows}</span><span><span class="k">took</span> ${s.elapsed_ms}ms</span>`+
     `<span><span class="k">plan</span> <span class="teal">${esc(s.plan)}</span>${s.fts?' · fts':''}</span>`;
-  refreshStatus();
-  markActiveChip();
+  refreshStatus();markActive();loadHisto();
 }
 $('older').onclick=async()=>{
   if(!cursor)return;
-  const {q,query}=buildQuery(), since=$('range').value;
+  const {q,query}=buildQuery();
   const u=new URL('/api/logs',location);
   u.searchParams.set('query',query);
-  if(since)u.searchParams.set('since',since);
+  if(range.since)u.searchParams.set('since',range.since);
+  if(range.until)u.searchParams.set('until',range.until);
   u.searchParams.set('limit','300');
   u.searchParams.set('before',cursor.ts);u.searchParams.set('before_id',cursor.id);
   const d=await(await fetch(u)).json();
   const out=$('out');
+  rowsCache.push(...(d.logs||[]));countLevels(d.logs||[]);
   for(const e of d.logs||[])out.appendChild(render(e,term(q)));
   cursor=d.cursor||null;$('older').classList.toggle('show',!!cursor);
+  refreshStatus();
 };
 
 // --- live tail (SSE) ---
@@ -224,6 +432,7 @@ function toggleLive(){
   const out=$('out');out.querySelector('.empty')?.remove();
   es.onmessage=m=>{
     const e=JSON.parse(m.data);
+    rowsCache.unshift(e);countLevels([e]);
     const div=render(e,term(q));div.classList.add('fresh');
     out.prepend(div);
     while(out.childElementCount>2000)out.lastElementChild.remove();
@@ -233,51 +442,79 @@ function toggleLive(){
   es.onerror=()=>stopLive();
 }
 
-// --- app chips + resources ---
+// --- sidebar: hosts + applications with live cpu/mem ---
 let appsCache=[],resCache={apps:[],hosts:[]};
-function usage(key){return resCache.apps.find(a=>a.key===key)}
-function chipHTML(a){
-  const u=usage(a.key);
-  const res=u?` <span class="res">${u.cpu.toFixed(1)}% · ${fmtBytes(u.mem_bytes)}</span>`:'';
-  return `<span class="dot" style="background:hsl(${hue(a.key)} 68% 60%)"></span>${esc(a.key)}`+
-    `<span class="res">${a.instances}×</span>${res}`;
-}
+function usage(key){return (resCache.apps||[]).find(a=>a.key===key)}
 function currentApp(){const m=$('q').value.match(/app="((?:[^"\\]|\\.)*)"/);return m?m[1].replace(/\\(.)/g,'$1'):null}
-function markActiveChip(){
+function markActive(){
   const cur=currentApp();
-  for(const el of document.querySelectorAll('.chip'))el.classList.toggle('on',el.dataset.app===cur);
+  for(const el of document.querySelectorAll('#apps .item'))el.classList.toggle('on',el.dataset.app===cur);
 }
-async function refreshChips(){
+function toggleApp(key){
+  if(currentApp()===key){
+    $('q').value=$('q').value.replace(/\{[^}]*\}\s*/,'').trim();
+  }else{
+    const rest=$('q').value.replace(/\{[^}]*\}\s*/,'').trim();
+    $('q').value=`{app=${quoteVal(key)}}`+(rest?' '+rest:'');
+  }
+  stopLive();run();
+}
+function renderSidebar(){
+  const hostsEl=$('hosts');hostsEl.innerHTML='';
+  const hosts=resCache.hosts||[];
+  if(!hosts.length)hostsEl.innerHTML='<div class="side-empty">no samples yet…</div>';
+  for(const h of hosts){
+    const div=document.createElement('div');div.className='host';
+    div.innerHTML=`${esc(h.key)} <span class="meta">cpu ${h.cpu.toFixed(1)}% · mem ${fmtBytes(h.mem_bytes)} · ${h.instances} containers</span>`;
+    hostsEl.appendChild(div);
+  }
+  const appsEl=$('apps');appsEl.innerHTML='';
+  const f=$('appfilter').value.trim().toLowerCase();
+  const shown=appsCache.filter(a=>!f||a.key.toLowerCase().includes(f));
+  if(!shown.length)appsEl.innerHTML='<div class="side-empty">no apps'+(f?' match “'+esc(f)+'”':' yet')+'…</div>';
+  for(const a of shown){ // /api/apps is most-recent-first
+    const u=usage(a.key);
+    const b=document.createElement('button');
+    b.className='item';b.dataset.app=a.key;
+    b.title=`${a.key} · ${a.instances} instance(s) · hosts: ${a.hosts.join(', ')}`;
+    b.innerHTML=`<span class="dot" style="background:hsl(${hue(a.key)} 68% 60%)"></span>`+
+      `<span class="nm">${esc(a.key)}</span>`+
+      `<span class="meta">${u?u.cpu.toFixed(1)+'% · '+fmtBytes(u.mem_bytes):a.instances+'×'}</span>`;
+    b.onclick=()=>toggleApp(a.key);
+    appsEl.appendChild(b);
+  }
+  markActive();
+}
+async function refreshSidebar(){
   try{
     const [apps,res]=await Promise.all([
       fetch('/api/apps').then(r=>r.json()),
       fetch('/api/resources').then(r=>r.json()),
     ]);
     appsCache=apps.apps||[];resCache=res;
-    const el=$('chips');el.innerHTML='';
-    for(const a of appsCache){
-      const c=document.createElement('button');
-      c.className='chip';c.dataset.app=a.key;c.innerHTML=chipHTML(a);
-      c.title=`hosts: ${a.hosts.join(', ')}`;
-      c.onclick=()=>{
-        if(currentApp()===a.key){ // toggle off
-          $('q').value=$('q').value.replace(/\{[^}]*\}\s*/,'').trim();
-        }else{
-          const rest=$('q').value.replace(/\{[^}]*\}\s*/,'').trim();
-          $('q').value=`{app=${quoteVal(a.key)}}`+(rest?' '+rest:'');
-        }
-        stopLive();run();
-      };
-      el.appendChild(c);
-    }
-    markActiveChip();refreshStatus();
+    renderSidebar();
   }catch{}
 }
+$('appfilter').oninput=renderSidebar;
+
+// --- status bar: stats, level counts (click to filter), export ---
 function refreshStatus(){
-  const hosts=(resCache.hosts||[]).map(h=>
-    `<span><span class="k">${esc(h.key)}</span> cpu ${h.cpu.toFixed(1)}% · mem ${fmtBytes(h.mem_bytes)} <span class="k">(${h.instances}×)</span></span>`
-  ).join('');
-  setStatus([statsLine,'<span class="spacer"></span>',hosts]);
+  const lv=['fatal','error','warn','info','debug','trace']
+    .filter(l=>lvlCounts[l])
+    .map(l=>`<button class="lvlchip ${l}" data-lvl="${l}"><span class="n">${lvlCounts[l]}</span> ${l}</button>`)
+    .join('');
+  $('status').innerHTML=statsLine+
+    (lv?`<span class="k">·</span>${lv}`:'')+
+    `<span class="spacer"></span><button id="export" title="download loaded rows as NDJSON">export ndjson</button>`;
+  for(const el of document.querySelectorAll('.lvlchip'))
+    el.onclick=()=>addMatcher('level','=',el.dataset.lvl);
+  $('export').onclick=()=>{
+    const blob=new Blob(rowsCache.map(e=>JSON.stringify(e)+'\n'),{type:'application/x-ndjson'});
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='kumbu-'+new Date().toISOString().replace(/[:.]/g,'-')+'.ndjson';
+    a.click();URL.revokeObjectURL(a.href);
+  };
 }
 
 // --- query builder ---
@@ -299,13 +536,12 @@ $('b-add-line').onclick=()=>{const v=$('b-text').value.trim();if(v){addLine($('b
 $('b-text').addEventListener('keydown',e=>{if(e.key==='Enter')$('b-add-line').click()});
 
 // --- wiring ---
-$('clear').onclick=()=>{$('q').value='';stopLive();run();$('q').focus()};
+$('clear').onclick=()=>{$('q').value='';$('q').classList.remove('bad');stopLive();run();$('q').focus()};
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){stopLive();run()}});
-$('range').onchange=()=>{stopLive();run()};
 $('stream').onchange=()=>{stopLive();run()};
 $('live').onclick=toggleLive;
 
-run();refreshChips();fillValues();
-setInterval(refreshChips,5000);
+run();refreshSidebar();fillValues();
+setInterval(refreshSidebar,5000);
 </script>
 </body></html>
