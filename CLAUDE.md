@@ -116,6 +116,8 @@ kumbu-foundation/                   the Go module
     engine/              sources → {hub, store}, batching, never-drop
                          backpressure, retention tick                   [done]
     hub/                 live pub/sub, per-subscriber drop counter      [done]
+    resources/           live CPU/mem snapshot per instance, aggregated
+                         per app/host; never persisted (logs-only store) [done]
     config/              YAML load/validate/defaults                    [done]
     auth/  meta/         auth + control-plane store (AUTH.md)         [v0.4]
 ```

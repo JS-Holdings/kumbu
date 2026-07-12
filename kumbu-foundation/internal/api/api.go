@@ -13,6 +13,7 @@ import (
 
 	"github.com/jsholdings/kumbu/internal/hub"
 	"github.com/jsholdings/kumbu/internal/query"
+	"github.com/jsholdings/kumbu/internal/resources"
 	"github.com/jsholdings/kumbu/internal/store"
 )
 
@@ -30,6 +31,7 @@ type Server struct {
 	be      store.Backend
 	hub     *hub.Hub
 	hosts   []HostInfo
+	res     *resources.Store
 	version string
 	mux     *http.ServeMux
 	now     func() time.Time
@@ -46,6 +48,9 @@ func WithHosts(hosts []HostInfo) Option { return func(s *Server) { s.hosts = hos
 
 // WithVersion overrides the version string in /api/health.
 func WithVersion(v string) Option { return func(s *Server) { s.version = v } }
+
+// WithResources enables /api/resources (live CPU/mem per app and host).
+func WithResources(r *resources.Store) Option { return func(s *Server) { s.res = r } }
 
 func New(be store.Backend, opts ...Option) *Server {
 	s := &Server{be: be, version: "0.1.0-dev", mux: http.NewServeMux(), now: time.Now}
@@ -65,6 +70,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/instances", s.instances)
 	s.mux.HandleFunc("/api/logs", s.logs)
 	s.mux.HandleFunc("/api/stream", s.stream)
+	s.mux.HandleFunc("/api/resources", s.resources)
 	s.mux.HandleFunc("/api/query/validate", s.validate)
 	s.mux.HandleFunc("/api/query/labels", s.labels)
 	s.mux.HandleFunc("/api/query/values", s.values)
@@ -179,6 +185,18 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 			fl.Flush()
 		}
 	}
+}
+
+// resources reports the live CPU/mem snapshot aggregated per app and per
+// host. Empty (not an error) when no sampler runs or samples aged out.
+func (s *Server) resources(w http.ResponseWriter, r *http.Request) {
+	if s.res == nil {
+		writeJSON(w, 200, map[string]any{"apps": []any{}, "hosts": []any{}, "enabled": false})
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"apps": s.res.ByApp(), "hosts": s.res.ByHost(), "enabled": true,
+	})
 }
 
 func (s *Server) labels(w http.ResponseWriter, r *http.Request) {

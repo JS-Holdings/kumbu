@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jsholdings/kumbu/internal/identity"
+	"github.com/jsholdings/kumbu/internal/resources"
 	"github.com/jsholdings/kumbu/internal/source"
 	"github.com/jsholdings/kumbu/internal/store"
 )
@@ -23,11 +24,15 @@ type Source struct {
 	client   *apiClient
 	resolver identity.Resolver
 	now      func() time.Time
+	res      *resources.Store // optional: live CPU/mem sampling
 
 	mu       sync.Mutex
 	running  map[string]struct{} // instance id → streamer live
 	lastSent map[string]time.Time
+	idents   map[string]identInfo // instance id → resolved identity (cached)
 }
+
+type identInfo struct{ app, name string }
 
 var _ source.Source = (*Source)(nil)
 
@@ -48,10 +53,14 @@ func New(name, address string, r identity.Resolver) (*Source, error) {
 		now:      time.Now,
 		running:  map[string]struct{}{},
 		lastSent: map[string]time.Time{},
+		idents:   map[string]identInfo{},
 	}, nil
 }
 
 func (s *Source) Name() string { return s.name }
+
+// SampleResources enables periodic CPU/mem polling into res.
+func (s *Source) SampleResources(res *resources.Store) { s.res = res }
 
 // Run connects, streams, and reconnects with backoff until ctx is cancelled.
 func (s *Source) Run(ctx context.Context, cp source.Checkpoints, out chan<- store.LogEvent) error {
@@ -122,6 +131,14 @@ func (s *Source) connect(ctx context.Context, cp source.Checkpoints, out chan<- 
 		start(c.ID)
 	}
 
+	if s.res != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.pollResources(sctx)
+		}()
+	}
+
 	dec := json.NewDecoder(events)
 	for {
 		var ev event
@@ -153,6 +170,9 @@ func (s *Source) stream(ctx context.Context, cp source.Checkpoints, out chan<- s
 		Labels: info.Config.Labels,
 	})
 	name := trimSlash(info.Name)
+	s.mu.Lock()
+	s.idents[id] = identInfo{app: app, name: name}
+	s.mu.Unlock()
 
 	emit := func(stream store.Stream, line []byte) {
 		if len(line) == 0 {
@@ -203,6 +223,64 @@ func (s *Source) stream(ctx context.Context, cp source.Checkpoints, out chan<- s
 			backoff = 30 * time.Second
 		}
 	}
+}
+
+// pollResources samples every running container's CPU/mem into the resources
+// store. Each stats call takes ~1s (the daemon samples twice for a CPU
+// delta), so containers are polled concurrently with a small bound.
+func (s *Source) pollResources(ctx context.Context) {
+	const every = 5 * time.Second
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		containers, err := s.client.listContainers(ctx)
+		if err == nil {
+			sem := make(chan struct{}, 4)
+			var wg sync.WaitGroup
+			for _, c := range containers {
+				wg.Add(1)
+				sem <- struct{}{}
+				go func(c containerSummary) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					s.sampleOne(ctx, c)
+				}(c)
+			}
+			wg.Wait()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Source) sampleOne(ctx context.Context, c containerSummary) {
+	s.mu.Lock()
+	ident, known := s.idents[c.ID]
+	s.mu.Unlock()
+	if !known {
+		// Resolve from the listing itself — no extra inspect needed.
+		name := ""
+		if len(c.Names) > 0 {
+			name = trimSlash(c.Names[0])
+		}
+		app, _ := s.resolver.Resolve(identity.Meta{Name: name, Image: c.Image, Labels: c.Labels})
+		ident = identInfo{app: app, name: name}
+		s.mu.Lock()
+		s.idents[c.ID] = ident
+		s.mu.Unlock()
+	}
+	st, err := s.client.stats(ctx, c.ID)
+	if err != nil {
+		return // transient; the next tick retries
+	}
+	used, limit := memUsage(st)
+	s.res.Set(resources.Sample{
+		Host: s.name, App: ident.app, Instance: c.ID, Name: ident.name,
+		CPUPercent: cpuPercent(st), MemBytes: used, MemLimit: limit,
+	})
 }
 
 // since resumes 1ns past the newest line already handled: what this process

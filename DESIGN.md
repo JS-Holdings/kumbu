@@ -350,6 +350,17 @@ and per-backend query compilation are in `STORAGE.md`.
 
 ---
 
+### 5.3 Live resource snapshots (context, not metrics)
+
+The Docker source also polls `/containers/{id}/stats` (~5s) into an in-memory
+`resources` store; the API exposes the latest CPU%/memory aggregated **per
+application and per host** (`/api/resources`), shown in the UI next to the
+logs. Samples age out after 30s and are **never persisted** — this is ambient
+context for debugging, deliberately short of the "not a metrics/APM system"
+non-goal (section 1.2). Time-series metrics remain out of scope.
+
+---
+
 ## 7. Live tail (Hub)
 
 ```go

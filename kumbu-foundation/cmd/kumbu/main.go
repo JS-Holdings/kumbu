@@ -20,6 +20,7 @@ import (
 	"github.com/jsholdings/kumbu/internal/engine"
 	"github.com/jsholdings/kumbu/internal/hub"
 	"github.com/jsholdings/kumbu/internal/identity"
+	"github.com/jsholdings/kumbu/internal/resources"
 	"github.com/jsholdings/kumbu/internal/source"
 	"github.com/jsholdings/kumbu/internal/source/docker"
 	"github.com/jsholdings/kumbu/internal/store"
@@ -72,6 +73,7 @@ func run(cfgPath, listen string) error {
 	}
 
 	resolver := identity.Default{Label: cfg.IdentityLabel}
+	res := resources.NewStore()
 	srcs := make([]source.Source, 0, len(cfg.Hosts))
 	hosts := make([]api.HostInfo, 0, len(cfg.Hosts))
 	for _, h := range cfg.Hosts {
@@ -79,6 +81,7 @@ func run(cfgPath, listen string) error {
 		if err != nil {
 			return err
 		}
+		s.SampleResources(res)
 		srcs = append(srcs, s)
 		hosts = append(hosts, api.HostInfo{Name: h.Name, Address: h.Address})
 	}
@@ -99,7 +102,7 @@ func run(cfgPath, listen string) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           api.New(be, api.WithHub(h), api.WithHosts(hosts), api.WithVersion(version)),
+		Handler:           api.New(be, api.WithHub(h), api.WithHosts(hosts), api.WithVersion(version), api.WithResources(res)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	srvErr := make(chan error, 1)

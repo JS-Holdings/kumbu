@@ -150,6 +150,62 @@ func (c *apiClient) logs(ctx context.Context, id string, since time.Time) (io.Re
 	return c.get(ctx, "/containers/"+id+"/logs", q)
 }
 
+// statsJSON is the slice of /containers/{id}/stats kumbu reads. With
+// stream=false the daemon samples twice (~1s apart) so precpu is populated
+// and a CPU delta is computable from one call.
+type statsJSON struct {
+	CPUStats struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		SystemCPUUsage uint64 `json:"system_cpu_usage"`
+		OnlineCPUs     int    `json:"online_cpus"`
+	} `json:"cpu_stats"`
+	PreCPUStats struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		SystemCPUUsage uint64 `json:"system_cpu_usage"`
+	} `json:"precpu_stats"`
+	MemoryStats struct {
+		Usage uint64 `json:"usage"`
+		Limit uint64 `json:"limit"`
+		Stats struct {
+			InactiveFile uint64 `json:"inactive_file"`
+		} `json:"stats"`
+	} `json:"memory_stats"`
+}
+
+func (c *apiClient) stats(ctx context.Context, id string) (statsJSON, error) {
+	var out statsJSON
+	err := c.getJSON(ctx, "/containers/"+id+"/stats", url.Values{"stream": {"false"}}, &out)
+	return out, err
+}
+
+// cpuPercent is the `docker stats` formula: container delta over system delta,
+// scaled by online CPUs.
+func cpuPercent(s statsJSON) float64 {
+	cpuDelta := float64(s.CPUStats.CPUUsage.TotalUsage) - float64(s.PreCPUStats.CPUUsage.TotalUsage)
+	sysDelta := float64(s.CPUStats.SystemCPUUsage) - float64(s.PreCPUStats.SystemCPUUsage)
+	if cpuDelta <= 0 || sysDelta <= 0 {
+		return 0
+	}
+	cpus := s.CPUStats.OnlineCPUs
+	if cpus == 0 {
+		cpus = 1
+	}
+	return cpuDelta / sysDelta * float64(cpus) * 100
+}
+
+// memUsage subtracts the page cache (inactive_file), matching `docker stats`.
+func memUsage(s statsJSON) (used, limit uint64) {
+	used = s.MemoryStats.Usage
+	if s.MemoryStats.Stats.InactiveFile < used {
+		used -= s.MemoryStats.Stats.InactiveFile
+	}
+	return used, s.MemoryStats.Limit
+}
+
 // event is the slice of /events kumbu reads.
 type event struct {
 	Type   string `json:"Type"`

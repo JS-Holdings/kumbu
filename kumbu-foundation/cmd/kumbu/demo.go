@@ -9,6 +9,7 @@ import (
 
 	"github.com/jsholdings/kumbu/internal/api"
 	"github.com/jsholdings/kumbu/internal/hub"
+	"github.com/jsholdings/kumbu/internal/resources"
 	"github.com/jsholdings/kumbu/internal/store"
 	"github.com/jsholdings/kumbu/internal/store/memory"
 )
@@ -23,13 +24,14 @@ func runDemo(listen string) {
 	be := memory.New()
 	seed(be)
 	h := hub.New()
-	go trickle(be, h)
+	res := resources.NewStore()
+	go trickle(be, h, res)
 
 	srv := &http.Server{
 		Addr: listen,
 		Handler: api.New(be, api.WithHub(h),
 			api.WithHosts([]api.HostInfo{{Name: "demo", Address: "(synthetic)"}}),
-			api.WithVersion(version+" demo")),
+			api.WithVersion(version+" demo"), api.WithResources(res)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	log.Printf("kumbu demo on http://localhost%s", listen)
@@ -37,10 +39,18 @@ func runDemo(listen string) {
 }
 
 // trickle emits a synthetic live line every couple of seconds to both paths,
-// mirroring what the engine does for real sources.
-func trickle(be store.Backend, h *hub.Hub) {
+// mirroring what the engine does for real sources, and fakes resource samples.
+func trickle(be store.Backend, h *hub.Hub, res *resources.Store) {
 	rnd := rand.New(rand.NewSource(11))
 	for range time.Tick(2 * time.Second) {
+		for i, app := range []string{"shop-api", "postgres", "worker"} {
+			res.Set(resources.Sample{
+				Host: "web-1", App: app, Instance: app + "-inst", Name: app + "-1",
+				CPUPercent: float64(2+i) + rnd.Float64()*3,
+				MemBytes:   uint64(80+40*i)*1024*1024 + uint64(rnd.Intn(1<<24)),
+				MemLimit:   2 << 30,
+			})
+		}
 		ev := store.LogEvent{
 			Time: time.Now().UTC(), Host: "web-1", App: "shop-api",
 			Instance: "f3e0", Name: "shop-api-2",
