@@ -208,6 +208,25 @@
   .lvlchip.info .n{color:var(--teal-d)}
   #export{border:0;background:transparent;color:var(--dim2);padding:0;font:inherit;font-size:12px}
   #export:hover{color:var(--teal);text-decoration:underline}
+
+  /* auth overlay */
+  #gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:none;
+    align-items:center;justify-content:center}
+  #gate.show{display:flex}
+  #gate .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:28px 30px;min-width:340px;display:flex;flex-direction:column;gap:10px}
+  #gate .brand{border:0;padding:0 0 6px;font-size:16px}
+  #gate input{background:#0a0d10;color:var(--fg);border:1px solid var(--line);
+    border-radius:7px;padding:9px 11px;font:inherit;outline:none}
+  #gate input:focus{border-color:var(--teal-d)}
+  #gate button{color:var(--teal)}
+  #gate .err{color:var(--err);font-size:12px;min-height:16px}
+  #gate .hint{color:var(--dim2);font-size:11px}
+  .authrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0}
+  .authrow input,.authrow select{background:#0a0d10;color:var(--fg);border:1px solid var(--line);
+    border-radius:7px;padding:7px 10px;font:inherit;outline:none}
+  .linkbox{background:#0a0d10;border:1px solid var(--teal-d);border-radius:7px;
+    padding:8px 10px;font-size:12px;word-break:break-all;color:var(--teal)}
 </style></head>
 <body>
 
@@ -301,8 +320,24 @@
   <div id="view-about" class="view" hidden></div>
 </div>
 
+<div id="gate"><div class="box" id="gatebox"></div></div>
+
 <script>
 const $=id=>document.getElementById(id);
+// --- auth plumbing: CSRF double-submit on mutations, login on 401 ---
+function cookie(n){const m=document.cookie.match('(^|; )'+n+'=([^;]*)');return m?decodeURIComponent(m[2]):''}
+const _fetch=window.fetch.bind(window);
+window.fetch=(u,o={})=>{
+  const m=(o.method||'GET').toUpperCase();
+  if(m!=='GET'&&m!=='HEAD'){
+    o.headers=Object.assign({},o.headers);
+    const c=cookie('kumbu_csrf');if(c)o.headers['X-CSRF-Token']=c;
+  }
+  return _fetch(u,o).then(r=>{
+    if(r.status===401&&authOn&&!String(u).includes('/api/auth/'))showLogin(false);
+    return r;
+  });
+};
 const hues={};function hue(s){if(!(s in hues)){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;hues[s]=h%360}return hues[s]}
 function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
 function hl(s,q){if(!q)return esc(s);try{return esc(s).replace(new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig'),'<mark>$1</mark>')}catch{return esc(s)}}
@@ -858,10 +893,188 @@ async function renderAboutView(){
     <div class="card"><h2>sources</h2><div class="kv">${
       (h.sources||[]).map(s=>`<span class="k">${esc(s.name)}</span><span>${esc(s.address||'(local socket)')}</span>`).join('')||'<span class="k">none</span><span></span>'
     }</div></div>
-    <div class="card"><h2>users &amp; access</h2>
-      <div style="color:var(--dim)">Auth is off — kumbu is open on this address. User management,
-      invitations, roles and API tokens arrive in v0.4 (AUTH.md); until then bind to
-      localhost or put a reverse proxy in front.</div></div>`;
+    <div id="authcards"></div>`;
+  renderAuthCards();
+}
+
+async function renderAuthCards(){
+  const el=$('authcards');
+  if(!el)return;
+  if(!authOn){
+    el.innerHTML=`<div class="card"><h2>users &amp; access</h2>
+      <div style="color:var(--dim)">Auth is <b>off</b> — kumbu is open on this address.
+      Enable it with <code style="color:var(--teal)">auth: { mode: builtin }</code> in kumbu.yml;
+      until then bind to localhost or put a reverse proxy in front.</div></div>`;
+    return;
+  }
+  const isAdmin=me&&me.role==='admin';
+  let html=`<div class="card"><h2>you</h2>
+    <div class="kv"><span class="k">signed in as</span><span>${esc(me.email)} · ${esc(me.role)}</span></div>
+    <div class="authrow">
+      <button id="a-logout" style="color:var(--err)">sign out</button>
+      <input id="a-old" type="password" placeholder="current password">
+      <input id="a-new" type="password" placeholder="new password">
+      <button id="a-passgo">change password</button>
+      <span class="err" id="a-passerr" style="color:var(--err);font-size:12px"></span>
+    </div></div>`;
+
+  html+=`<div class="card"><h2>api tokens</h2><div id="a-tokens">…</div>
+    <div class="authrow"><input id="a-tokname" placeholder="token name (ci, script, …)">
+    <button id="a-tokgo">+ create token</button></div><div id="a-toknew"></div></div>`;
+
+  if(isAdmin){
+    html+=`<div class="card"><h2>invitations</h2><div id="a-invites">…</div>
+      <div class="authrow">
+        <input id="a-invemail" placeholder="pin to email (optional)">
+        <select id="a-invrole"><option value="viewer">viewer</option><option value="editor">editor</option><option value="admin">admin</option></select>
+        <button id="a-invgo">+ create invite</button></div><div id="a-invnew"></div></div>`;
+    html+=`<div class="card"><h2>users</h2><div id="a-users">…</div></div>`;
+  }
+  el.innerHTML=html;
+
+  $('a-logout').onclick=async()=>{await fetch('/api/auth/logout',{method:'POST'});location.reload()};
+  $('a-passgo').onclick=async()=>{
+    const r=await fetch('/api/auth/password',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({old:$('a-old').value,new:$('a-new').value})});
+    const d=await r.json();
+    $('a-passerr').textContent=r.ok?'changed ✓':d.error;
+    if(r.ok){$('a-old').value='';$('a-new').value=''}
+  };
+
+  const loadTokens=async()=>{
+    const d=await fetch('/api/tokens').then(r=>r.json());
+    $('a-tokens').innerHTML=(d.tokens||[]).map(t=>
+      `<div class="authrow"><span style="min-width:140px">${esc(t.name)}</span>
+       <span class="k" style="color:var(--dim2);font-size:11px">created ${new Date(t.created_at).toLocaleDateString()}${t.last_used?' · used '+new Date(t.last_used).toLocaleDateString():''}</span>
+       <button data-id="${t.id}" class="a-tokrm" style="color:var(--err)">revoke</button></div>`).join('')||'<span class="k" style="color:var(--dim2)">none yet</span>';
+    for(const b of el.querySelectorAll('.a-tokrm'))b.onclick=async()=>{
+      await fetch('/api/tokens/'+b.dataset.id,{method:'DELETE'});loadTokens();
+    };
+  };
+  loadTokens();
+  $('a-tokgo').onclick=async()=>{
+    const r=await fetch('/api/tokens',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:$('a-tokname').value.trim()})});
+    const d=await r.json();
+    if(!r.ok){$('a-toknew').innerHTML=`<span style="color:var(--err);font-size:12px">${esc(d.error)}</span>`;return}
+    $('a-tokname').value='';
+    $('a-toknew').innerHTML=`<div class="linkbox">${esc(d.token)}</div>
+      <div class="hint" style="color:var(--dim2);font-size:11px">shown once — copy it now. use as: Authorization: Bearer &lt;token&gt;</div>`;
+    loadTokens();
+  };
+
+  if(!isAdmin)return;
+  const loadInvites=async()=>{
+    const d=await fetch('/api/invites').then(r=>r.json());
+    $('a-invites').innerHTML=(d.invites||[]).map(i=>
+      `<div class="authrow"><span style="min-width:170px">${esc(i.email||'(any email)')}</span>
+       <span>${esc(i.role)}</span><span class="k" style="color:${i.state==='pending'?'var(--ok)':'var(--dim2)'}">${i.state}</span>
+       ${i.state==='pending'?`<button data-id="${i.id}" class="a-invrm" style="color:var(--err)">revoke</button>`:''}</div>`).join('')||'<span class="k" style="color:var(--dim2)">none yet</span>';
+    for(const b of el.querySelectorAll('.a-invrm'))b.onclick=async()=>{
+      await fetch('/api/invites/'+b.dataset.id,{method:'DELETE'});loadInvites();
+    };
+  };
+  loadInvites();
+  $('a-invgo').onclick=async()=>{
+    const r=await fetch('/api/invites',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email:$('a-invemail').value.trim(),role:$('a-invrole').value})});
+    const d=await r.json();
+    if(!r.ok){$('a-invnew').innerHTML=`<span style="color:var(--err);font-size:12px">${esc(d.error)}</span>`;return}
+    $('a-invemail').value='';
+    const link=location.origin+'/#invite='+d.token;
+    $('a-invnew').innerHTML=`<div class="linkbox">${esc(link)}</div>
+      <div class="hint" style="color:var(--dim2);font-size:11px">share this link — single use, expires ${new Date(d.expires_at).toLocaleString()}</div>`;
+    loadInvites();
+  };
+
+  const loadUsers=async()=>{
+    const d=await fetch('/api/users').then(r=>r.json());
+    $('a-users').innerHTML=(d.users||[]).map(u=>
+      `<div class="authrow"><span style="min-width:190px">${esc(u.email)}${u.id===me.id?' <span style="color:var(--teal-d)">(you)</span>':''}</span>
+       <select data-id="${u.id}" class="a-role">${['viewer','editor','admin'].map(x=>`<option ${x===u.role?'selected':''}>${x}</option>`).join('')}</select>
+       <button data-id="${u.id}" data-dis="${u.disabled?0:1}" class="a-dis" style="color:var(--warn)">${u.disabled?'enable':'disable'}</button>
+       ${u.id!==me.id?`<button data-id="${u.id}" class="a-del" style="color:var(--err)">delete</button>`:''}</div>`).join('');
+    const patch=async(id,body)=>{
+      const r=await fetch('/api/users/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(!r.ok)alert((await r.json()).error);
+      loadUsers();
+    };
+    for(const s of el.querySelectorAll('.a-role'))s.onchange=()=>patch(s.dataset.id,{role:s.value});
+    for(const b of el.querySelectorAll('.a-dis'))b.onclick=()=>patch(b.dataset.id,{disabled:b.dataset.dis==='1'});
+    for(const b of el.querySelectorAll('.a-del'))b.onclick=async()=>{
+      if(!confirm('delete this account?'))return;
+      const r=await fetch('/api/users/'+b.dataset.id,{method:'DELETE'});
+      if(!r.ok)alert((await r.json()).error);
+      loadUsers();
+    };
+  };
+  loadUsers();
+}
+
+// --- auth screens ---
+let authOn=false,me=null;
+function gate(html){$('gatebox').innerHTML=html;$('gate').classList.add('show')}
+function ungate(){$('gate').classList.remove('show')}
+function showLogin(bootstrapNeeded){
+  if(bootstrapNeeded){
+    gate(`<div class="brand">ku<b style="color:var(--teal)">mbu</b> — first run</div>
+      <div class="hint">paste the one-time bootstrap token printed on the server's stdout,
+      then create the first admin account.</div>
+      <input id="g-token" placeholder="bootstrap token" autocomplete="off">
+      <input id="g-email" placeholder="admin email" autocomplete="username">
+      <input id="g-pass" type="password" placeholder="password (min 8 chars)" autocomplete="new-password">
+      <button id="g-go">create admin →</button><div class="err" id="g-err"></div>`);
+    $('g-go').onclick=async()=>{
+      const r=await fetch('/api/auth/bootstrap',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({token:$('g-token').value.trim(),email:$('g-email').value.trim(),password:$('g-pass').value})});
+      const d=await r.json();
+      if(!r.ok){$('g-err').textContent=d.error;return}
+      location.reload();
+    };
+  }else{
+    gate(`<div class="brand">ku<b style="color:var(--teal)">mbu</b></div>
+      <input id="g-email" placeholder="email" autocomplete="username">
+      <input id="g-pass" type="password" placeholder="password" autocomplete="current-password">
+      <button id="g-go">sign in →</button><div class="err" id="g-err"></div>`);
+    const go=async()=>{
+      const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({email:$('g-email').value.trim(),password:$('g-pass').value})});
+      const d=await r.json();
+      if(!r.ok){$('g-err').textContent=d.error;return}
+      location.reload();
+    };
+    $('g-go').onclick=go;
+    $('g-pass').addEventListener('keydown',e=>{if(e.key==='Enter')go()});
+  }
+}
+function showInviteAccept(token){
+  gate(`<div class="brand">ku<b style="color:var(--teal)">mbu</b> — you're invited</div>
+    <input id="g-email" placeholder="your email" autocomplete="username">
+    <input id="g-name" placeholder="display name (optional)">
+    <input id="g-pass" type="password" placeholder="choose a password (min 8 chars)" autocomplete="new-password">
+    <button id="g-go">join →</button><div class="err" id="g-err"></div>`);
+  $('g-go').onclick=async()=>{
+    const r=await fetch('/api/invites/accept',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({token,email:$('g-email').value.trim(),name:$('g-name').value.trim(),password:$('g-pass').value})});
+    const d=await r.json();
+    if(!r.ok){$('g-err').textContent=d.error;return}
+    location.hash='';location.reload();
+  };
+}
+async function initAuth(){
+  if(location.hash.startsWith('#invite=')){
+    showInviteAccept(location.hash.slice(8));
+    return false;
+  }
+  const r=await fetch('/api/auth/me');
+  if(r.status===200){authOn=true;me=(await r.json()).user;return true}
+  if(r.status===401){
+    authOn=true;
+    const b=await fetch('/api/auth/bootstrap').then(x=>x.json()).catch(()=>({}));
+    showLogin(!!b.needed);
+    return false;
+  }
+  return true; // auth off — 404 from the file server
 }
 
 // --- wiring ---
@@ -869,7 +1082,11 @@ $('clear').onclick=()=>{$('q').value='';$('q').classList.remove('bad');hideSugs(
 $('stream').onchange=()=>{stopLive();run()};
 $('live').onclick=toggleLive;
 
-run();refreshSidebar();fillValues();
-setInterval(refreshSidebar,5000);
+initAuth().then(ok=>{
+  if(ok===false)return;
+  ungate();
+  run();refreshSidebar();fillValues();
+  setInterval(refreshSidebar,5000);
+});
 </script>
 </body></html>

@@ -16,10 +16,12 @@ import (
 	"time"
 
 	"github.com/jsholdings/kumbu/internal/api"
+	"github.com/jsholdings/kumbu/internal/auth"
 	"github.com/jsholdings/kumbu/internal/config"
 	"github.com/jsholdings/kumbu/internal/engine"
 	"github.com/jsholdings/kumbu/internal/hub"
 	"github.com/jsholdings/kumbu/internal/identity"
+	"github.com/jsholdings/kumbu/internal/meta"
 	"github.com/jsholdings/kumbu/internal/resources"
 	"github.com/jsholdings/kumbu/internal/store"
 	_ "github.com/jsholdings/kumbu/internal/store/backends"
@@ -92,9 +94,29 @@ func run(cfgPath, listen string) error {
 		}
 	}()
 
+	opts := []api.Option{api.WithHub(h), api.WithHostManager(mgr), api.WithVersion(version), api.WithResources(res)}
+	if cfg.Auth.Mode == "builtin" {
+		ms, err := meta.Open(ctx, cfg.Auth.MetadataStore.DSN)
+		if err != nil {
+			return err
+		}
+		defer ms.Close()
+		secure := cfg.Auth.Session.CookieSecure == nil || *cfg.Auth.Session.CookieSecure
+		svc := auth.New(ms, auth.Config{
+			SessionTTL:   cfg.Auth.Session.TTL.D(),
+			InviteTTL:    cfg.Auth.Invites.TTL.D(),
+			CookieSecure: secure,
+		})
+		if err := svc.Bootstrap(ctx, os.Getenv("KUMBU_ADMIN_EMAIL"), os.Getenv("KUMBU_ADMIN_PASSWORD")); err != nil {
+			return err
+		}
+		opts = append(opts, api.WithAuth(svc))
+		log.Printf("kumbu: auth enabled (builtin, meta: %s)", cfg.Auth.MetadataStore.DSN)
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           api.New(be, api.WithHub(h), api.WithHostManager(mgr), api.WithVersion(version), api.WithResources(res)),
+		Handler:           api.New(be, opts...),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	srvErr := make(chan error, 1)

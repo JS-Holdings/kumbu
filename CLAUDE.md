@@ -127,7 +127,11 @@ kumbu-foundation/                   the Go module
     resources/           live CPU/mem snapshot per instance, aggregated
                          per app/host; never persisted (logs-only store) [done]
     config/              YAML load/validate/defaults                    [done]
-    auth/  meta/         auth + control-plane store (AUTH.md)         [v0.4]
+    meta/                control-plane store (users/invites/sessions/
+                         tokens, own sqlite file — never the log store) [done]
+    auth/                builtin mode: argon2id, hashed sessions+CSRF,
+                         bootstrap, invites, PATs, roles; gates all
+                         /api routes; oidc/forward/audit are v0.4b      [done]
 ```
 
 DESIGN.md section 15 describes the *target* layout (module at repo root,

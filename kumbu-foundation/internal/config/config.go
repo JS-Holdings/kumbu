@@ -26,6 +26,30 @@ type Config struct {
 	BatchInterval Duration `yaml:"batch_interval"`
 	IdentityLabel string   `yaml:"identity_label"`
 	Hosts         []Host   `yaml:"hosts"`
+	Auth          Auth     `yaml:"auth"`
+}
+
+// Auth configures optional authentication (AUTH.md section 13). Off by
+// default; v0.4a ships mode builtin (oidc/forward are v0.4b).
+type Auth struct {
+	Mode          string        `yaml:"mode"` // off (default) | builtin
+	MetadataStore MetadataStore `yaml:"metadata_store"`
+	Session       Session       `yaml:"session"`
+	Invites       Invites       `yaml:"invites"`
+}
+
+type MetadataStore struct {
+	Driver string `yaml:"driver"` // sqlite (only v0.4a driver)
+	DSN    string `yaml:"dsn"`
+}
+
+type Session struct {
+	TTL          Duration `yaml:"ttl"`
+	CookieSecure *bool    `yaml:"cookie_secure"` // nil = true (localhost counts as a secure context)
+}
+
+type Invites struct {
+	TTL Duration `yaml:"ttl"`
 }
 
 // Store selects and tunes the log backend (STORAGE.md section 11).
@@ -69,6 +93,12 @@ func Default() Config {
 		BatchInterval: Duration(500 * time.Millisecond),
 		IdentityLabel: "kumbu.app",
 		Hosts:         []Host{{Name: "local", Address: ""}},
+		Auth: Auth{
+			Mode:          "off",
+			MetadataStore: MetadataStore{Driver: "sqlite", DSN: "kumbu-meta.db"},
+			Session:       Session{TTL: Duration(168 * time.Hour)},
+			Invites:       Invites{TTL: Duration(72 * time.Hour)},
+		},
 	}
 }
 
@@ -133,6 +163,24 @@ func merge(base, in Config) Config {
 	if in.Hosts != nil {
 		out.Hosts = in.Hosts
 	}
+	if in.Auth.Mode != "" {
+		out.Auth.Mode = in.Auth.Mode
+	}
+	if in.Auth.MetadataStore.Driver != "" {
+		out.Auth.MetadataStore.Driver = in.Auth.MetadataStore.Driver
+	}
+	if in.Auth.MetadataStore.DSN != "" {
+		out.Auth.MetadataStore.DSN = in.Auth.MetadataStore.DSN
+	}
+	if in.Auth.Session.TTL != 0 {
+		out.Auth.Session.TTL = in.Auth.Session.TTL
+	}
+	if in.Auth.Session.CookieSecure != nil {
+		out.Auth.Session.CookieSecure = in.Auth.Session.CookieSecure
+	}
+	if in.Auth.Invites.TTL != 0 {
+		out.Auth.Invites.TTL = in.Auth.Invites.TTL
+	}
 	return out
 }
 
@@ -151,6 +199,21 @@ func validate(c Config) error {
 	}
 	if len(c.Hosts) == 0 {
 		return fmt.Errorf("config: at least one host is required (use `hosts: [{name: local, address: \"\"}]`)")
+	}
+	switch c.Auth.Mode {
+	case "off", "builtin":
+	case "oidc", "forward":
+		return fmt.Errorf("config: auth.mode %q arrives in v0.4b — use off or builtin", c.Auth.Mode)
+	default:
+		return fmt.Errorf("config: unknown auth.mode %q (off | builtin)", c.Auth.Mode)
+	}
+	if c.Auth.Mode == "builtin" {
+		if c.Auth.MetadataStore.Driver != "sqlite" {
+			return fmt.Errorf("config: auth.metadata_store.driver %q — only sqlite in v0.4a", c.Auth.MetadataStore.Driver)
+		}
+		if c.Auth.MetadataStore.DSN == "" {
+			return fmt.Errorf("config: auth.metadata_store.dsn is required")
+		}
 	}
 	seen := map[string]bool{}
 	for i, h := range c.Hosts {

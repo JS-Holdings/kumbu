@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jsholdings/kumbu/internal/auth"
 	"github.com/jsholdings/kumbu/internal/hub"
 	"github.com/jsholdings/kumbu/internal/level"
 	"github.com/jsholdings/kumbu/internal/query"
@@ -38,8 +39,10 @@ type Server struct {
 	hosts   func() []HostInfo
 	hostmgr HostManager
 	res     *resources.Store
+	auth    *auth.Service // nil = auth off (the default)
 	version string
 	mux     *http.ServeMux
+	handler http.Handler
 	now     func() time.Time
 }
 
@@ -86,10 +89,14 @@ func New(be store.Backend, opts ...Option) *Server {
 		o(s)
 	}
 	s.routes()
+	if s.auth != nil {
+		s.authRoutes()
+	}
+	s.handler = s.guard(s.mux)
 	return s
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("/api/health", s.health)

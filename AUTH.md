@@ -291,7 +291,7 @@ Bootstrap admin via `KUMBU_ADMIN_EMAIL` / `KUMBU_ADMIN_PASSWORD` or
 
 | Phase | Contents |
 |-------|----------|
-| **v0.4a** | Metadata store; built-in users, Argon2id passwords, sessions, first-run bootstrap; **invitations (link-based)**; roles (Admin/Editor/Viewer); personal API tokens; all endpoints gated. |
+| **v0.4a** — **shipped** | Metadata store; built-in users, Argon2id passwords, sessions, first-run bootstrap; **invitations (link-based)**; roles (Admin/Editor/Viewer); personal API tokens; all endpoints gated. Invite links use the SPA hash route `/#invite=<token>`. |
 | **v0.4b** | OIDC and forward-auth modes; audit log; login rate-limiting/lockout. |
 | **v0.5** | Scoped (per-team) access via injected selector; optional SMTP invites; TOTP 2FA for built-in accounts. |
 | **later** | Group→role mapping refinements; SCIM-style provisioning if demand warrants (kept out of core until then). |
