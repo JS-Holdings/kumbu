@@ -204,3 +204,59 @@ func TestRetentionTick(t *testing.T) {
 	cancel()
 	<-done
 }
+
+func TestAddRemoveSourceAtRuntime(t *testing.T) {
+	be := memory.New()
+	e := New(be, hub.New(), nil, Config{BatchSize: 2, BatchInterval: 10 * time.Millisecond})
+
+	if err := e.AddSource(&stubSource{name: "late"}); err == nil {
+		t.Fatal("AddSource before Run should fail")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.Run(ctx); close(done) }()
+
+	deadline := time.After(5 * time.Second)
+	for {
+		if err := e.AddSource(&stubSource{name: "late", evs: mkEvents(4, "dynamic")}); err == nil {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("AddSource never succeeded after Run")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if err := e.AddSource(&stubSource{name: "late"}); err == nil {
+		t.Fatal("duplicate source name should fail")
+	}
+
+	for {
+		r, err := be.Search(context.Background(), parse(t, `{app="dynamic"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Logs) == 4 {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("dynamic source's events never became durable")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+
+	if err := e.RemoveSource("late"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.RemoveSource("late"); err == nil {
+		t.Fatal("removing twice should fail")
+	}
+	// name is free again after removal
+	if err := e.AddSource(&stubSource{name: "late"}); err != nil {
+		t.Fatalf("re-add after remove: %v", err)
+	}
+	cancel()
+	<-done
+}

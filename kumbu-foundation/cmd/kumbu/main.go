@@ -21,8 +21,6 @@ import (
 	"github.com/jsholdings/kumbu/internal/hub"
 	"github.com/jsholdings/kumbu/internal/identity"
 	"github.com/jsholdings/kumbu/internal/resources"
-	"github.com/jsholdings/kumbu/internal/source"
-	"github.com/jsholdings/kumbu/internal/source/docker"
 	"github.com/jsholdings/kumbu/internal/store"
 	_ "github.com/jsholdings/kumbu/internal/store/backends"
 )
@@ -74,27 +72,9 @@ func run(cfgPath, listen string) error {
 
 	resolver := identity.Default{Label: cfg.IdentityLabel}
 	res := resources.NewStore()
-	srcs := make([]source.Source, 0, len(cfg.Hosts))
-	for _, h := range cfg.Hosts {
-		s, err := docker.New(h.Name, h.Address, resolver)
-		if err != nil {
-			return err
-		}
-		s.SampleResources(res)
-		srcs = append(srcs, s)
-	}
-	cfgHosts := cfg.Hosts
-	hostState := func() []api.HostInfo {
-		out := make([]api.HostInfo, 0, len(srcs))
-		for i, s := range srcs {
-			hi := api.HostInfo{Name: s.Name(), Address: cfgHosts[i].Address}
-			if st, ok := s.(source.Stateful); ok {
-				state := st.State()
-				hi.Connected, hi.Streams, hi.LastError = state.Connected, state.Streams, state.LastError
-			}
-			out = append(out, hi)
-		}
-		return out
+	mgr, srcs, err := newHostManager(cfg, resolver, res)
+	if err != nil {
+		return err
 	}
 
 	h := hub.New()
@@ -103,6 +83,7 @@ func run(cfgPath, listen string) error {
 		BatchInterval: cfg.BatchInterval.D(),
 		Retention:     cfg.Retention.D(),
 	})
+	mgr.SetEngine(eng)
 	engDone := make(chan struct{})
 	go func() {
 		defer close(engDone)
@@ -113,7 +94,7 @@ func run(cfgPath, listen string) error {
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
-		Handler:           api.New(be, api.WithHub(h), api.WithHostsFunc(hostState), api.WithVersion(version), api.WithResources(res)),
+		Handler:           api.New(be, api.WithHub(h), api.WithHostManager(mgr), api.WithVersion(version), api.WithResources(res)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	srvErr := make(chan error, 1)

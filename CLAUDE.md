@@ -119,7 +119,8 @@ kumbu-foundation/                   the Go module
       web/               the served SPA (index.html, embedded via fs.FS)
     source/              Source + Checkpoints seam                      [done]
       docker/            stdlib Engine API client: events-first, resume,
-                         demux; ssh://+TLS arrive in v0.2               [done]
+                         demux; ssh:// via exec'd `docker system
+                         dial-stdio` (tcp:// plaintext; TLS pending)     [done]
     engine/              sources → {hub, store}, batching, never-drop
                          backpressure, retention tick                   [done]
     hub/                 live pub/sub, per-subscriber drop counter      [done]

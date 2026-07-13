@@ -8,6 +8,8 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -27,13 +29,20 @@ type Config struct {
 	QueueDepth     int           // default 4×BatchSize; the bounded durable queue
 }
 
-// Engine runs the pipeline.
+// Engine runs the pipeline. Sources can be added and removed while it runs
+// (hosts managed from the dashboard).
 type Engine struct {
-	be   store.Backend
-	hub  *hub.Hub
-	srcs []source.Source
-	cfg  Config
-	cp   *cpView
+	be  store.Backend
+	hub *hub.Hub
+	cfg Config
+	cp  *cpView
+	out chan store.LogEvent
+
+	mu      sync.Mutex
+	srcs    []source.Source
+	cancels map[string]context.CancelFunc // source name → stop
+	runCtx  context.Context               // nil until Run starts
+	wg      sync.WaitGroup
 }
 
 func New(be store.Backend, h *hub.Hub, srcs []source.Source, cfg Config) *Engine {
@@ -51,29 +60,78 @@ func New(be store.Backend, h *hub.Hub, srcs []source.Source, cfg Config) *Engine
 	if cfg.QueueDepth <= 0 {
 		cfg.QueueDepth = 4 * cfg.BatchSize
 	}
-	return &Engine{be: be, hub: h, srcs: srcs, cfg: cfg, cp: newCPView(be)}
+	return &Engine{
+		be: be, hub: h, cfg: cfg, cp: newCPView(be),
+		srcs:    srcs,
+		out:     make(chan store.LogEvent, cfg.QueueDepth),
+		cancels: map[string]context.CancelFunc{},
+	}
+}
+
+// AddSource starts collecting from s immediately. Fails when the engine is
+// not running or the name is taken.
+func (e *Engine) AddSource(s source.Source) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.runCtx == nil {
+		return errors.New("engine: not running")
+	}
+	if _, dup := e.cancels[s.Name()]; dup {
+		return fmt.Errorf("engine: source %q already running", s.Name())
+	}
+	e.srcs = append(e.srcs, s)
+	e.startLocked(s)
+	return nil
+}
+
+// RemoveSource stops the named source. Its already-collected logs stay.
+func (e *Engine) RemoveSource(name string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	cancel, ok := e.cancels[name]
+	if !ok {
+		return fmt.Errorf("engine: no source %q", name)
+	}
+	cancel()
+	delete(e.cancels, name)
+	for i, s := range e.srcs {
+		if s.Name() == name {
+			e.srcs = append(e.srcs[:i], e.srcs[i+1:]...)
+			break
+		}
+	}
+	return nil
+}
+
+// startLocked launches one source under the run context; e.mu held.
+func (e *Engine) startLocked(s source.Source) {
+	sctx, cancel := context.WithCancel(e.runCtx)
+	e.cancels[s.Name()] = cancel
+	e.wg.Add(1)
+	go func() {
+		defer e.wg.Done()
+		if err := s.Run(sctx, e.cp, e.out); err != nil && sctx.Err() == nil {
+			log.Printf("kumbu: source %s stopped: %v", s.Name(), err)
+		}
+	}()
 }
 
 // Run blocks until ctx is cancelled, then drains: pending events are flushed
 // to the store before returning.
 func (e *Engine) Run(ctx context.Context) error {
-	out := make(chan store.LogEvent, e.cfg.QueueDepth)
+	out := e.out
 
-	var wg sync.WaitGroup
+	e.mu.Lock()
+	e.runCtx = ctx
 	for _, s := range e.srcs {
-		wg.Add(1)
-		go func(s source.Source) {
-			defer wg.Done()
-			if err := s.Run(ctx, e.cp, out); err != nil && ctx.Err() == nil {
-				log.Printf("kumbu: source %s stopped: %v", s.Name(), err)
-			}
-		}(s)
+		e.startLocked(s)
 	}
+	e.mu.Unlock()
 
 	if e.cfg.Retention > 0 {
-		wg.Add(1)
+		e.wg.Add(1)
 		go func() {
-			defer wg.Done()
+			defer e.wg.Done()
 			e.retentionLoop(ctx)
 		}()
 	}
@@ -107,8 +165,8 @@ func (e *Engine) Run(ctx context.Context) error {
 		case <-ticker.C:
 			flush(ctx)
 		case <-ctx.Done():
-			wg.Wait() // sources have stopped emitting
-			for {     // drain whatever is still queued
+			e.wg.Wait() // sources have stopped emitting
+			for {       // drain whatever is still queued
 				select {
 				case ev := <-out:
 					batch = append(batch, ev)

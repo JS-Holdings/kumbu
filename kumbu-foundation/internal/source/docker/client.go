@@ -48,8 +48,19 @@ func newClient(address string) (*apiClient, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "tcp", host)
 		}
+	case strings.HasPrefix(address, "ssh://"):
+		args, err := sshArgs(address)
+		if err != nil {
+			return nil, err
+		}
+		tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return startExecConn(ctx, "ssh", args...)
+		}
+		// dial-stdio keeps one subprocess per connection; cap idle reuse so
+		// stale ssh sessions don't pile up.
+		tr.MaxIdleConnsPerHost = 2
 	default:
-		return nil, fmt.Errorf("docker: unsupported address %q (v0.1 supports \"\", unix://, tcp://; ssh:// and tls arrive in v0.2)", address)
+		return nil, fmt.Errorf("docker: unsupported address %q (supported: \"\", unix://, tcp://, ssh://user@host[:port])", address)
 	}
 	// No overall client timeout: events and logs are intentionally endless
 	// streams. Response header timeout catches a dead daemon.

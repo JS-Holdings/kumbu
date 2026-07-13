@@ -774,8 +774,26 @@ function setView(v){
 }
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>setView(b.dataset.view);
 
+async function addHost(){
+  const name=$('nh-name').value.trim(),address=$('nh-addr').value.trim();
+  if(!name)return;
+  const r=await fetch('/api/hosts',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name,address})});
+  const d=await r.json();
+  if(!r.ok){$('nh-err').textContent=d.error||'failed';return}
+  $('nh-name').value='';$('nh-addr').value='';$('nh-err').textContent='';
+  refreshSidebar();renderHostsView();
+}
+async function removeHost(name){
+  if(!confirm(`stop collecting from "${name}"? already-collected logs stay.`))return;
+  const r=await fetch('/api/hosts?name='+encodeURIComponent(name),{method:'DELETE'});
+  const d=await r.json();
+  if(!r.ok){alert(d.error||'failed');return}
+  refreshSidebar();renderHostsView();
+}
 async function renderHostsView(){
   const el=$('view-hosts');
+  const prevName=$('nh-name')?.value??'',prevAddr=$('nh-addr')?.value??'',prevErr=$('nh-err')?.textContent??'';
   const cfgHosts=await fetch('/api/hosts').then(r=>r.json()).catch(()=>({hosts:[]}));
   const byKey={};for(const h of resCache.hosts||[])byKey[h.key]=h;
   const list=cfgHosts.hosts&&cfgHosts.hosts.length?cfgHosts.hosts
@@ -788,7 +806,9 @@ async function renderHostsView(){
     const state=inf.connected
       ?`<span style="color:var(--ok)">● connected</span> · ${inf.streams||0} log streams`
       :`<span style="color:var(--err)">● disconnected</span>${inf.last_error?' — '+esc(inf.last_error):''}`;
-    html+=`<div class="card"><h2>${esc(inf.name)}</h2>
+    const rm=inf.removable?`<button class="rmhost" data-name="${esc(inf.name)}"
+      style="float:right;color:var(--err);border-color:var(--line)">remove</button>`:'';
+    html+=`<div class="card">${rm}<h2>${esc(inf.name)}</h2>
       <div class="kv">
         <span class="k">state</span><span>${state}</span>
         <span class="k">address</span><span>${esc(inf.address||'(local socket)')}</span>
@@ -798,6 +818,17 @@ async function renderHostsView(){
           ${h?`<div class="membar"><i style="width:${pct.toFixed(1)}%"></i></div>`:''}</span>
       </div></div>`;
   }
+  html+=`<div class="card"><h2>add host</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input id="nh-name" placeholder="name (web-1)" style="background:#0a0d10;color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:8px 11px;font:inherit;outline:none">
+      <input id="nh-addr" placeholder='address: ssh://user@host · tcp://host:2375 · empty = local' size="38" style="background:#0a0d10;color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:8px 11px;font:inherit;outline:none">
+      <button id="nh-add" style="color:var(--teal)">+ add host</button>
+      <span id="nh-err" style="color:var(--err);font-size:12px"></span>
+    </div>
+    <div style="color:var(--dim2);font-size:11px;margin-top:8px">
+      ssh hosts use your local ssh keys/agent (BatchMode) and need the docker CLI on the remote.
+      Dashboard-added hosts persist in kumbu-hosts.json; config-file hosts are managed in kumbu.yml.
+    </div></div>`;
   const apps=(resCache.apps||[]).slice().sort((a,b)=>b.cpu-a.cpu);
   if(apps.length){
     html+='<div class="card"><h2>applications by usage</h2><table class="res"><tr><th>app</th><th class="num">instances</th><th class="num">cpu</th><th class="num">memory</th></tr>';
@@ -806,6 +837,10 @@ async function renderHostsView(){
     html+='</table></div>';
   }
   el.innerHTML=html;
+  $('nh-name').value=prevName;$('nh-addr').value=prevAddr;$('nh-err').textContent=prevErr;
+  $('nh-add').onclick=addHost;
+  $('nh-addr').addEventListener('keydown',e=>{if(e.key==='Enter')addHost()});
+  for(const b of el.querySelectorAll('.rmhost'))b.onclick=()=>removeHost(b.dataset.name);
 }
 async function renderAboutView(){
   const el=$('view-about');

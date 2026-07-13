@@ -28,6 +28,7 @@ type HostInfo struct {
 	Connected bool   `json:"connected"`
 	Streams   int    `json:"streams,omitempty"`
 	LastError string `json:"last_error,omitempty"`
+	Removable bool   `json:"removable,omitempty"` // added via the dashboard, not the config file
 }
 
 // Server wires HTTP routes over a backend (history) and a hub (live).
@@ -35,6 +36,7 @@ type Server struct {
 	be      store.Backend
 	hub     *hub.Hub
 	hosts   func() []HostInfo
+	hostmgr HostManager
 	res     *resources.Store
 	version string
 	mux     *http.ServeMux
@@ -55,6 +57,22 @@ func WithHosts(hosts []HostInfo) Option {
 // WithHostsFunc sets a live host-state provider for /api/hosts — called per
 // request so connection state is always current.
 func WithHostsFunc(f func() []HostInfo) Option { return func(s *Server) { s.hosts = f } }
+
+// HostManager manages sources at runtime (add/remove hosts from the UI).
+type HostManager interface {
+	List() []HostInfo
+	Add(name, address string) error
+	Remove(name string) error
+}
+
+// WithHostManager enables POST/DELETE on /api/hosts (and uses the manager
+// for listing).
+func WithHostManager(m HostManager) Option {
+	return func(s *Server) {
+		s.hostmgr = m
+		s.hosts = m.List
+	}
+}
 
 // WithVersion overrides the version string in /api/health.
 func WithVersion(v string) Option { return func(s *Server) { s.version = v } }
@@ -132,11 +150,42 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) hostsHandler(w http.ResponseWriter, r *http.Request) {
-	hosts := []HostInfo{}
-	if s.hosts != nil {
-		hosts = s.hosts()
+	switch r.Method {
+	case http.MethodGet:
+		hosts := []HostInfo{}
+		if s.hosts != nil {
+			hosts = s.hosts()
+		}
+		writeJSON(w, 200, map[string]any{"hosts": hosts})
+	case http.MethodPost:
+		if s.hostmgr == nil {
+			writeJSON(w, 501, map[string]string{"error": "host management not enabled"})
+			return
+		}
+		var in struct{ Name, Address string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&in); err != nil {
+			writeJSON(w, 400, map[string]string{"error": "bad JSON body"})
+			return
+		}
+		if err := s.hostmgr.Add(in.Name, in.Address); err != nil {
+			writeJSON(w, 422, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 201, map[string]any{"ok": true})
+	case http.MethodDelete:
+		if s.hostmgr == nil {
+			writeJSON(w, 501, map[string]string{"error": "host management not enabled"})
+			return
+		}
+		name := r.URL.Query().Get("name")
+		if err := s.hostmgr.Remove(name); err != nil {
+			writeJSON(w, 422, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	default:
+		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
 	}
-	writeJSON(w, 200, map[string]any{"hosts": hosts})
 }
 
 // stream is the SSE live tail: the same query language, selectors and line
