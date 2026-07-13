@@ -8,13 +8,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/api"
-	"github.com/jsholdings/kumbu/internal/config"
-	"github.com/jsholdings/kumbu/internal/engine"
-	"github.com/jsholdings/kumbu/internal/identity"
-	"github.com/jsholdings/kumbu/internal/resources"
-	"github.com/jsholdings/kumbu/internal/source"
-	"github.com/jsholdings/kumbu/internal/source/docker"
+	"github.com/js-holdings/kumbu/internal/api"
+	"github.com/js-holdings/kumbu/internal/config"
+	"github.com/js-holdings/kumbu/internal/engine"
+	"github.com/js-holdings/kumbu/internal/identity"
+	"github.com/js-holdings/kumbu/internal/resources"
+	"github.com/js-holdings/kumbu/internal/source"
+	"github.com/js-holdings/kumbu/internal/source/docker"
 )
 
 // hostsFile persists dashboard-added hosts across restarts, next to the

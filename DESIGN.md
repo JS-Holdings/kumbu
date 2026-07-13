@@ -601,7 +601,7 @@ number.
 - **CI (`.github/workflows/ci.yml`, on PR):** gofmt check, `go vet`,
   `golangci-lint`, `go test -race`, cross-build matrix (linux amd64/arm64).
 - **Release (`release.yml`, on tag `v*`):** GoReleaser → multi-arch static
-  binaries + checksums + multi-arch image to `ghcr.io/jsholdings/kumbu`,
+  binaries + checksums + multi-arch image to `ghcr.io/js-holdings/kumbu`,
   changelog from Conventional Commits.
 - **Deps:** Dependabot/Renovate; CodeQL on a schedule.
 - **Reproducibility:** `-trimpath -ldflags="-s -w"`, version/commit stamped via
@@ -662,5 +662,5 @@ To go from zero to a credible v0.1 in reviewable steps:
 8. Repo hygiene: LICENSE, CI, GoReleaser, README, CONTRIBUTING — before the
    first public tag, not after.
 
-Ship v0.1 as `ghcr.io/jsholdings/kumbu:0.1.0` + a one-command `compose up`, and
+Ship v0.1 as `ghcr.io/js-holdings/kumbu:0.1.0` + a one-command `compose up`, and
 the project is real.

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/query"
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/query"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 func init() {

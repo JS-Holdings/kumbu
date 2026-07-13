@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/hub"
-	"github.com/jsholdings/kumbu/internal/store"
-	"github.com/jsholdings/kumbu/internal/store/memory"
+	"github.com/js-holdings/kumbu/internal/hub"
+	"github.com/js-holdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store/memory"
 )
 
 func seed(t *testing.T, be store.Backend) {

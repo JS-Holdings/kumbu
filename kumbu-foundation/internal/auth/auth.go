@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/meta"
+	"github.com/js-holdings/kumbu/internal/meta"
 )
 
 // Roles, deliberately few (AUTH.md section 8.1).

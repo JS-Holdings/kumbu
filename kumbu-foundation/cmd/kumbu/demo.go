@@ -7,12 +7,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/api"
-	"github.com/jsholdings/kumbu/internal/hub"
-	"github.com/jsholdings/kumbu/internal/level"
-	"github.com/jsholdings/kumbu/internal/resources"
-	"github.com/jsholdings/kumbu/internal/store"
-	"github.com/jsholdings/kumbu/internal/store/memory"
+	"github.com/js-holdings/kumbu/internal/api"
+	"github.com/js-holdings/kumbu/internal/hub"
+	"github.com/js-holdings/kumbu/internal/level"
+	"github.com/js-holdings/kumbu/internal/resources"
+	"github.com/js-holdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store/memory"
 )
 
 // runDemo seeds the in-memory backend with synthetic logs — including a

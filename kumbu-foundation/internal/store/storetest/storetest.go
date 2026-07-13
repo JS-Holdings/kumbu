@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/query"
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/query"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 // RunConformance exercises a backend end to end. open must return a fresh,

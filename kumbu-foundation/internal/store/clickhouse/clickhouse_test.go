@@ -9,8 +9,8 @@ import (
 	"time"
 
 	ch "github.com/ClickHouse/clickhouse-go/v2"
-	"github.com/jsholdings/kumbu/internal/store"
-	"github.com/jsholdings/kumbu/internal/store/storetest"
+	"github.com/js-holdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store/storetest"
 )
 
 // startClickHouse runs a throwaway clickhouse-server via the local Docker

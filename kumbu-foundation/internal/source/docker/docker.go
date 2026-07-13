@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/identity"
-	"github.com/jsholdings/kumbu/internal/resources"
-	"github.com/jsholdings/kumbu/internal/source"
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/identity"
+	"github.com/js-holdings/kumbu/internal/resources"
+	"github.com/js-holdings/kumbu/internal/source"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 // Source is a source.Source over one Docker daemon.

@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jsholdings/kumbu/internal/query"
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/query"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 // Scoped access (AUTH.md section 8.2): a principal's scope is a

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/meta"
+	"github.com/js-holdings/kumbu/internal/meta"
 )
 
 func newSvc(t *testing.T) (*Service, *meta.Store) {

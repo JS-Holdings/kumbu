@@ -9,7 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 // DefaultBuffer is the per-subscriber channel capacity.

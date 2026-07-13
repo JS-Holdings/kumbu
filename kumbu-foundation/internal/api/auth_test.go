@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jsholdings/kumbu/internal/auth"
-	"github.com/jsholdings/kumbu/internal/meta"
-	"github.com/jsholdings/kumbu/internal/store/memory"
+	"github.com/js-holdings/kumbu/internal/auth"
+	"github.com/js-holdings/kumbu/internal/meta"
+	"github.com/js-holdings/kumbu/internal/store/memory"
 )
 
 // authServer boots a gated API with one admin (admin@x.co / password123).

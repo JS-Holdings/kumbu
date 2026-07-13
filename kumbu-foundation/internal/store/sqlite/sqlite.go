@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store"
 	sqlite3 "modernc.org/sqlite"
 )
 

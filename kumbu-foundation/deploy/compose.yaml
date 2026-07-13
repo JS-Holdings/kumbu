@@ -7,7 +7,7 @@
 # a reverse proxy. Prefer the socket-proxy variant further down.
 services:
   kumbu:
-    image: ghcr.io/jsholdings/kumbu:latest
+    image: ghcr.io/js-holdings/kumbu:latest
     build: ..           # or build from source
     ports:
       - "127.0.0.1:8686:8686"
@@ -42,7 +42,7 @@ volumes:
 #      - /var/run/docker.sock:/var/run/docker.sock:ro
 #
 #  kumbu:
-#    image: ghcr.io/jsholdings/kumbu:latest
+#    image: ghcr.io/js-holdings/kumbu:latest
 #    ports: ["127.0.0.1:8686:8686"]
 #    volumes: [ kumbu-data:/data, ./kumbu.yml:/data/kumbu.yml:ro ]
 #    command: ["-config", "/data/kumbu.yml"]

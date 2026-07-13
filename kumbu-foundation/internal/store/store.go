@@ -10,7 +10,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/query"
+	"github.com/js-holdings/kumbu/internal/query"
 )
 
 // ErrUnsupported is returned when a query uses a capability the backend's Caps()

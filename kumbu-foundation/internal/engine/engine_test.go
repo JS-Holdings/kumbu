@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/hub"
-	"github.com/jsholdings/kumbu/internal/query"
-	"github.com/jsholdings/kumbu/internal/source"
-	"github.com/jsholdings/kumbu/internal/store"
-	"github.com/jsholdings/kumbu/internal/store/memory"
+	"github.com/js-holdings/kumbu/internal/hub"
+	"github.com/js-holdings/kumbu/internal/query"
+	"github.com/js-holdings/kumbu/internal/source"
+	"github.com/js-holdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store/memory"
 )
 
 // flakyBackend fails the first N WriteBatch calls, then delegates to memory.

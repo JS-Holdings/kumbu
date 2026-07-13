@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 // --- pure units ---

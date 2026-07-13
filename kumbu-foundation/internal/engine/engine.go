@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/hub"
-	"github.com/jsholdings/kumbu/internal/level"
-	"github.com/jsholdings/kumbu/internal/source"
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/hub"
+	"github.com/js-holdings/kumbu/internal/level"
+	"github.com/js-holdings/kumbu/internal/source"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 // Config tunes batching and retention. Zero values take defaults.

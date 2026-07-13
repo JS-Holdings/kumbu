@@ -16,17 +16,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/alert"
-	"github.com/jsholdings/kumbu/internal/api"
-	"github.com/jsholdings/kumbu/internal/auth"
-	"github.com/jsholdings/kumbu/internal/config"
-	"github.com/jsholdings/kumbu/internal/engine"
-	"github.com/jsholdings/kumbu/internal/hub"
-	"github.com/jsholdings/kumbu/internal/identity"
-	"github.com/jsholdings/kumbu/internal/meta"
-	"github.com/jsholdings/kumbu/internal/resources"
-	"github.com/jsholdings/kumbu/internal/store"
-	_ "github.com/jsholdings/kumbu/internal/store/backends"
+	"github.com/js-holdings/kumbu/internal/alert"
+	"github.com/js-holdings/kumbu/internal/api"
+	"github.com/js-holdings/kumbu/internal/auth"
+	"github.com/js-holdings/kumbu/internal/config"
+	"github.com/js-holdings/kumbu/internal/engine"
+	"github.com/js-holdings/kumbu/internal/hub"
+	"github.com/js-holdings/kumbu/internal/identity"
+	"github.com/js-holdings/kumbu/internal/meta"
+	"github.com/js-holdings/kumbu/internal/resources"
+	"github.com/js-holdings/kumbu/internal/store"
+	_ "github.com/js-holdings/kumbu/internal/store/backends"
 )
 
 // version is stamped by the release build via -ldflags.

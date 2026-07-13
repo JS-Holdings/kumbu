@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 // maxLine bounds per-stream buffering so binary spew can't balloon memory; an

@@ -11,7 +11,7 @@ light like Dozzle. The differentiator: **logs follow the application, not the
 container id**, so the timeline stays unbroken across restarts, redeploys, and
 scaling.
 
-Module path: `github.com/jsholdings/kumbu` · Go 1.25 · pure Go, no CGO.
+Module path: `github.com/js-holdings/kumbu` · Go 1.25 · pure Go, no CGO.
 Dependencies are deliberately few: `modernc.org/sqlite` (default backend) and
 `gopkg.in/yaml.v3` (config). Everything else — including the Docker Engine API
 client — is standard library.

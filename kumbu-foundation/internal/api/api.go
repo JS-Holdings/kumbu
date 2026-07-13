@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/auth"
-	"github.com/jsholdings/kumbu/internal/hub"
-	"github.com/jsholdings/kumbu/internal/level"
-	"github.com/jsholdings/kumbu/internal/meta"
-	"github.com/jsholdings/kumbu/internal/query"
-	"github.com/jsholdings/kumbu/internal/resources"
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/auth"
+	"github.com/js-holdings/kumbu/internal/hub"
+	"github.com/js-holdings/kumbu/internal/level"
+	"github.com/js-holdings/kumbu/internal/meta"
+	"github.com/js-holdings/kumbu/internal/query"
+	"github.com/js-holdings/kumbu/internal/resources"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 //go:embed web

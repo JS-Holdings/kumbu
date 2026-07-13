@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/jsholdings/kumbu/internal/query"
+	"github.com/js-holdings/kumbu/internal/query"
 )
 
 // Matcher is a compiled in-memory predicate over one LogEvent. It is how the

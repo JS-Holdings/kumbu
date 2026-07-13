@@ -1,4 +1,4 @@
-module github.com/jsholdings/kumbu
+module github.com/js-holdings/kumbu
 
 go 1.25.0
 

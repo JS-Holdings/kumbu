@@ -8,7 +8,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/jsholdings/kumbu/internal/store"
+	"github.com/js-holdings/kumbu/internal/store"
 )
 
 // Source streams normalized events from one origin.

@@ -18,23 +18,23 @@ checksum:
   name_template: checksums.txt
 
 dockers:
-  - image_templates: ["ghcr.io/jsholdings/kumbu:{{ .Version }}-amd64"]
+  - image_templates: ["ghcr.io/js-holdings/kumbu:{{ .Version }}-amd64"]
     use: buildx
     build_flag_templates: ["--platform=linux/amd64", "--build-arg=VERSION={{ .Version }}"]
-  - image_templates: ["ghcr.io/jsholdings/kumbu:{{ .Version }}-arm64"]
+  - image_templates: ["ghcr.io/js-holdings/kumbu:{{ .Version }}-arm64"]
     use: buildx
     goarch: arm64
     build_flag_templates: ["--platform=linux/arm64", "--build-arg=VERSION={{ .Version }}"]
 
 docker_manifests:
-  - name_template: "ghcr.io/jsholdings/kumbu:{{ .Version }}"
+  - name_template: "ghcr.io/js-holdings/kumbu:{{ .Version }}"
     image_templates:
-      - "ghcr.io/jsholdings/kumbu:{{ .Version }}-amd64"
-      - "ghcr.io/jsholdings/kumbu:{{ .Version }}-arm64"
-  - name_template: "ghcr.io/jsholdings/kumbu:latest"
+      - "ghcr.io/js-holdings/kumbu:{{ .Version }}-amd64"
+      - "ghcr.io/js-holdings/kumbu:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/js-holdings/kumbu:latest"
     image_templates:
-      - "ghcr.io/jsholdings/kumbu:{{ .Version }}-amd64"
-      - "ghcr.io/jsholdings/kumbu:{{ .Version }}-arm64"
+      - "ghcr.io/js-holdings/kumbu:{{ .Version }}-amd64"
+      - "ghcr.io/js-holdings/kumbu:{{ .Version }}-arm64"
 
 changelog:
   use: github

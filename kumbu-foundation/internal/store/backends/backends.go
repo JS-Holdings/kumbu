@@ -5,8 +5,8 @@
 package backends
 
 import (
-	_ "github.com/jsholdings/kumbu/internal/store/clickhouse" // high volume
-	_ "github.com/jsholdings/kumbu/internal/store/memory"     // dev/demo
-	_ "github.com/jsholdings/kumbu/internal/store/postgres"   // bring-your-own
-	_ "github.com/jsholdings/kumbu/internal/store/sqlite"     // default
+	_ "github.com/js-holdings/kumbu/internal/store/clickhouse" // high volume
+	_ "github.com/js-holdings/kumbu/internal/store/memory"     // dev/demo
+	_ "github.com/js-holdings/kumbu/internal/store/postgres"   // bring-your-own
+	_ "github.com/js-holdings/kumbu/internal/store/sqlite"     // default
 )
