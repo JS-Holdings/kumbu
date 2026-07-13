@@ -1,0 +1,12 @@
+# Used by GoReleaser only: its docker context contains just the prebuilt
+# binary for the target arch. Local/source builds use ./Dockerfile.
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates tzdata openssh-client \
+ && adduser -D -H -u 10001 kumbu \
+ && mkdir /data && chown kumbu /data
+COPY kumbu /usr/local/bin/kumbu
+USER kumbu
+WORKDIR /data
+VOLUME /data
+EXPOSE 8686
+ENTRYPOINT ["kumbu"]

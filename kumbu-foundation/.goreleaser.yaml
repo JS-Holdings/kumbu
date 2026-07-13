@@ -19,12 +19,14 @@ checksum:
 
 dockers:
   - image_templates: ["ghcr.io/js-holdings/kumbu:{{ .Version }}-amd64"]
+    dockerfile: Dockerfile.goreleaser
     use: buildx
-    build_flag_templates: ["--platform=linux/amd64", "--build-arg=VERSION={{ .Version }}"]
+    build_flag_templates: ["--platform=linux/amd64"]
   - image_templates: ["ghcr.io/js-holdings/kumbu:{{ .Version }}-arm64"]
+    dockerfile: Dockerfile.goreleaser
     use: buildx
     goarch: arm64
-    build_flag_templates: ["--platform=linux/arm64", "--build-arg=VERSION={{ .Version }}"]
+    build_flag_templates: ["--platform=linux/arm64"]
 
 docker_manifests:
   - name_template: "ghcr.io/js-holdings/kumbu:{{ .Version }}"
