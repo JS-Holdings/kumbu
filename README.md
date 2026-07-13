@@ -1,7 +1,15 @@
 # kumbu
 
+[![ci](https://github.com/JS-Holdings/kumbu/actions/workflows/ci.yml/badge.svg)](https://github.com/JS-Holdings/kumbu/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/JS-Holdings/kumbu?color=35c0c9)](https://github.com/JS-Holdings/kumbu/releases)
+[![container](https://img.shields.io/badge/ghcr.io-js--holdings%2Fkumbu-35c0c9?logo=docker&logoColor=white)](https://github.com/JS-Holdings/kumbu/pkgs/container/kumbu)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![go](https://img.shields.io/badge/go-1.25%2B%20·%20no%20CGO-00ADD8?logo=go&logoColor=white)](kumbu-foundation/go.mod)
+
 > A persistent, searchable, **continuity-aware** Docker log aggregator.
 > One Go binary. One embedded database. No Loki, no Elasticsearch, no agents.
+
+**Website & docs:** https://js-holdings.github.io/kumbu/
 
 `docker logs` is ephemeral and unsearchable across time. The usual answers both
 miss: **Dozzle** is a live viewer that keeps nothing; **Loki/ELK** keep
@@ -14,14 +22,37 @@ kumbu resolves every instance to one stable app key, so the timeline stays
 unbroken and each instance keeps its own color badge inside the stream.
 (*kumbu* is from Swahili *kumbukumbu* — records, memory.)
 
+## Where kumbu fits
+
+|  | **Dozzle** | **kumbu** | **Loki / ELK** |
+|---|---|---|---|
+| Live tail | ✅ | ✅ | ✅ |
+| Survives container recreation | ❌ | ✅ | ✅ |
+| Full-text search over history | ❌ | ✅ | ✅ |
+| One timeline per *application* across restarts/replicas | ❌ | ✅ | manual labels |
+| Query language | — | `kq` (LogQL-shaped) | LogQL / KQL |
+| Infrastructure to run | none | **none** (one binary + SQLite) | agents + store + tuning |
+| Bring-your-own DB at scale | — | Postgres / ClickHouse | — |
+| Alerts, auth, scoped teams | ❌ | ✅ | via the platform |
+
+If you run a handful of Compose/Swarm hosts and `docker logs` keeps losing
+your history, kumbu is the missing middle.
+
 ## Quick start
 
 ```bash
-# from source (Go 1.25+): collect the local Docker socket → ./kumbu.db, UI on :8686
-cd kumbu-foundation && go run ./cmd/kumbu
+# container (recommended)
+docker run -d --name kumbu \
+  -p 127.0.0.1:8686:8686 \
+  -v kumbu-data:/data \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro --group-add 0 \
+  ghcr.io/js-holdings/kumbu:latest
 
-# container
+# or compose (includes a hardened socket-proxy variant)
 docker compose -f kumbu-foundation/deploy/compose.yaml up -d
+
+# or from source (Go 1.25+): local socket → ./kumbu.db, UI on :8686
+cd kumbu-foundation && go run ./cmd/kumbu
 
 # no Docker handy? synthetic demo data:
 go run ./cmd/kumbu -demo
@@ -115,6 +146,37 @@ make lint build
 
 A storage backend is "done" only when `storetest.RunConformance` passes
 against a real database. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## FAQ
+
+**Why not just Loki?** Loki is excellent at fleet scale — and heavy below it.
+kumbu is one process and one file until you outgrow it, then the same binary
+speaks Postgres or ClickHouse. Explicit non-goals (no metrics, no tracing, no
+multi-tenant SaaS) keep it small and reviewable.
+
+**What does "continuity-aware" actually mean?** Every line is stamped with a
+stable app key resolved from compose/swarm labels, container name (replica
+index stripped), or image — so `{app="shop/api"}` returns the unbroken
+timeline across every restart, redeploy, and replica, with per-instance color
+badges so you can still see the churn.
+
+**Does it drop logs under load?** The durable path never drops — a slow store
+applies backpressure to ingestion (visible as `kumbu_store_write_retries_total`).
+Only live-tail viewers can drop, per subscriber, with a counter.
+
+**How does resume work?** Checkpoints. After a kumbu restart, each container
+stream resumes 1ns past the last stored line — no gap, no duplicate flood.
+
+**Is my data locked in?** It's SQLite/Postgres/ClickHouse with a documented
+schema, plus NDJSON export from the UI and a plain JSON API.
+
+## Project status
+
+All four design documents are implemented and tested: three storage backends
+passing a shared conformance suite against real databases, remote hosts over
+ssh, structured-field queries, alerting, and optional auth with scoped access.
+OIDC login and a `journald` source are the notable open items. Issues and PRs
+welcome — the specs plus [CONTRIBUTING.md](CONTRIBUTING.md) are the map.
 
 ## License
 

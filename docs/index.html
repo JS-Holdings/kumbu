@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kumbu — persistent, searchable, continuity-aware Docker logs</title>
+<meta name="description" content="kumbu is a Docker log aggregator: one Go binary, one embedded database, full-text search, live tail, and one unbroken timeline per application across restarts and redeploys. Durable like Loki, light like Dozzle.">
+<meta property="og:title" content="kumbu — Docker logs that follow the application">
+<meta property="og:description" content="Persistent, searchable, continuity-aware Docker log aggregation. One binary, no stack.">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+  :root{--bg:#0b0e11;--panel:#11161b;--panel2:#0d1216;--line:#1d262e;--fg:#d6dee5;
+    --dim:#7c8894;--dim2:#5a6570;--teal:#35c0c9;--teal-d:#1f7d83;--err:#e0574f;--ok:#4fd08a;--warn:#e0a54f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:15px/1.65 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+  a{color:var(--teal);text-decoration:none}a:hover{text-decoration:underline}
+  .wrap{max-width:960px;margin:0 auto;padding:0 22px}
+  header{padding:64px 0 30px;text-align:center}
+  .logo{width:72px;height:72px;margin-bottom:14px}
+  h1{font-size:40px;margin:0;letter-spacing:1px}h1 b{color:var(--teal)}
+  .tag{color:var(--dim);font-size:17px;max-width:640px;margin:14px auto 0}
+  .cta{display:flex;gap:12px;justify-content:center;margin:28px 0 8px;flex-wrap:wrap}
+  .btn{display:inline-block;padding:11px 20px;border-radius:9px;border:1px solid var(--line);color:var(--fg)}
+  .btn.primary{background:var(--teal);color:#04252a;border-color:var(--teal);font-weight:700}
+  .btn:hover{border-color:var(--teal-d);text-decoration:none}
+  .term{background:var(--panel2);border:1px solid var(--line);border-radius:12px;
+    padding:4px 18px 14px;margin:34px 0;overflow-x:auto;text-align:left}
+  .term .bar{display:flex;gap:6px;padding:10px 0 6px}
+  .term .bar i{width:10px;height:10px;border-radius:50%;background:var(--line)}
+  .term .bar i:first-child{background:var(--err)}
+  .term .bar i:nth-child(2){background:var(--warn)}
+  .term .bar i:nth-child(3){background:var(--ok)}
+  pre{margin:6px 0;font:13px/1.7 inherit;color:var(--fg);white-space:pre;overflow-x:auto}
+  .c{color:var(--dim2)} .t{color:var(--teal)} .g{color:var(--ok)} .r{color:var(--err)} .y{color:var(--warn)}
+  h2{font-size:20px;margin:56px 0 6px;color:var(--teal)}
+  .sub{color:var(--dim2);font-size:13px;margin:0 0 20px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:16px 18px}
+  .card h3{margin:0 0 6px;font-size:14.5px;color:var(--fg)}
+  .card p{margin:0;color:var(--dim);font-size:13.5px}
+  table{border-collapse:collapse;width:100%;font-size:13.5px;margin:8px 0}
+  th{color:var(--dim2);text-align:left;font-weight:400;font-size:11px;text-transform:uppercase;
+    letter-spacing:.1em;padding:8px 12px;border-bottom:1px solid var(--line)}
+  td{padding:8px 12px;border-bottom:1px solid #141b21}
+  td:first-child{color:var(--dim)}
+  footer{margin:72px 0 42px;color:var(--dim2);font-size:13px;text-align:center}
+  footer a{margin:0 10px}
+</style></head>
+<body>
+<div class="wrap">
+
+<header>
+  <img class="logo" src="favicon.svg" alt="kumbu">
+  <h1>ku<b>mbu</b></h1>
+  <p class="tag">Persistent, searchable, <b style="color:var(--fg)">continuity-aware</b> Docker logs.
+  One Go binary. One embedded database. No Loki, no Elasticsearch, no agents.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/JS-Holdings/kumbu">GitHub →</a>
+    <a class="btn" href="https://github.com/JS-Holdings/kumbu/releases">Downloads</a>
+    <a class="btn" href="https://github.com/JS-Holdings/kumbu/blob/main/DESIGN.md">Design docs</a>
+  </div>
+
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i></div>
+<pre><span class="c">$</span> docker run -d -p 127.0.0.1:8686:8686 -v kumbu-data:/data \
+    -v /var/run/docker.sock:/var/run/docker.sock:ro --group-add 0 \
+    ghcr.io/js-holdings/kumbu:latest
+
+<span class="c">$</span> open http://localhost:8686   <span class="c"># your apps, searchable, live</span></pre>
+  </div>
+</header>
+
+<h2>the problem</h2>
+<p class="sub">docker logs is ephemeral; the heavy stacks are heavy</p>
+<p style="color:var(--dim)">When a container is recreated, its history is gone.
+Dozzle shows you <i>now</i> but keeps nothing. Loki and ELK keep everything but
+cost you agents, a store, and an operations habit. And none of them treat the
+thing you actually debug — <b style="color:var(--fg)">the application</b> —
+as the unit: restart a container and your timeline shatters across container IDs.</p>
+
+<div class="term">
+  <div class="bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># one unbroken timeline across the restart — instances keep their badges</span>
+<span class="t">{app="shop/api"}</span> |= <span class="g">"timeout"</span>
+
+<span class="c">21:41:04</span>  <span style="background:#7bd88f;color:#04120f;padding:0 5px;border-radius:3px">shop-api-1</span>  GET /api/checkout 500 payment gateway <span class="r">timeout</span> after 3000ms
+<span class="c">21:40:52</span>  <span style="background:#7bd88f;color:#04120f;padding:0 5px;border-radius:3px">shop-api-1</span>  SIGTERM received, draining connections
+<span class="c">21:40:49</span>  <span style="background:#c792ea;color:#120414;padding:0 5px;border-radius:3px">shop-api-2</span>  listening on :8080
+<span class="c">21:40:11</span>  <span style="background:#c792ea;color:#120414;padding:0 5px;border-radius:3px">shop-api-2</span>  upstream <span class="r">timeout</span> dialing redis:6379</pre>
+</div>
+
+<h2>what you get</h2>
+<p class="sub">the useful 90% of a log platform, in 33&nbsp;MB</p>
+<div class="grid">
+  <div class="card"><h3>⏱ Continuity</h3><p>Labels → compose → swarm → name → image resolve every
+    container to a stable app key. Restarts, redeploys and replicas stay one stream.</p></div>
+  <div class="card"><h3>🔍 Real search</h3><p>LogQL-shaped <b>kq</b>: full-text (FTS5/tsvector/tokenbf),
+    RE2 regex, severity, structured JSON fields (<code>| status>=500</code>), keyset paging, query stats.</p></div>
+  <div class="card"><h3>⚡ Live tail</h3><p>Same query language over SSE. The durable path never drops
+    a line — backpressure by design; only laggy viewers do, counted.</p></div>
+  <div class="card"><h3>🗄 Pluggable storage</h3><p>SQLite embedded by default. Postgres or ClickHouse
+    with one config line — a shared conformance suite guarantees identical results.</p></div>
+  <div class="card"><h3>🖧 Multi-host</h3><p>Collect remote daemons over <code>ssh://</code> using your
+    own keys — no open ports, no TLS material. Add hosts from the dashboard.</p></div>
+  <div class="card"><h3>🔔 Alerts</h3><p>Saved query + threshold + window → webhook, with example
+    lines in the payload and restart-safe cooldown.</p></div>
+  <div class="card"><h3>🔐 Optional auth</h3><p>Off by default. Built-in users with Argon2id, link
+    invitations, roles, per-team <b>scoped access</b> injected into every query, audit log, lockout.</p></div>
+  <div class="card"><h3>📈 Ops-honest</h3><p>Prometheus /metrics, per-source health, checkpointed
+    resume (no gaps, no duplicate floods), graceful drain, retention windows.</p></div>
+</div>
+
+<h2>where it fits</h2>
+<p class="sub">durable like Loki, light like Dozzle</p>
+<table>
+  <tr><th></th><th>Dozzle</th><th>kumbu</th><th>Loki / ELK</th></tr>
+  <tr><td>Live tail</td><td>✅</td><td>✅</td><td>✅</td></tr>
+  <tr><td>Survives container recreation</td><td>❌</td><td>✅</td><td>✅</td></tr>
+  <tr><td>Full-text search over history</td><td>❌</td><td>✅</td><td>✅</td></tr>
+  <tr><td>One timeline per application</td><td>❌</td><td>✅</td><td>manual labels</td></tr>
+  <tr><td>Infrastructure to run</td><td>none</td><td><b style="color:var(--teal)">none</b></td><td>agents + store + tuning</td></tr>
+  <tr><td>Grows into your own DB</td><td>—</td><td>Postgres / ClickHouse</td><td>—</td></tr>
+</table>
+
+<h2>designed in the open</h2>
+<p class="sub">the spec came first; the code keeps up</p>
+<p style="color:var(--dim)">Four documents define kumbu and are kept in sync with the code:
+<a href="https://github.com/JS-Holdings/kumbu/blob/main/DESIGN.md">DESIGN</a> (architecture + the
+never-drop and continuity invariants), <a href="https://github.com/JS-Holdings/kumbu/blob/main/QUERY.md">QUERY</a>
+(the kq language and its per-backend compilers), <a href="https://github.com/JS-Holdings/kumbu/blob/main/STORAGE.md">STORAGE</a>
+(the backend contract and the conformance suite every backend must pass against a real database), and
+<a href="https://github.com/JS-Holdings/kumbu/blob/main/AUTH.md">AUTH</a> (optional auth and the separate
+metadata store). Pure Go, no CGO, two direct dependencies beyond database drivers.</p>
+
+<footer>
+  <a href="https://github.com/JS-Holdings/kumbu">github</a> ·
+  <a href="https://github.com/JS-Holdings/kumbu/releases">releases</a> ·
+  <a href="https://github.com/JS-Holdings/kumbu/blob/main/CONTRIBUTING.md">contributing</a> ·
+  <a href="https://github.com/JS-Holdings/kumbu/blob/main/SECURITY.md">security</a>
+  <div style="margin-top:10px">Apache-2.0 · <i>kumbu</i> from Swahili <i>kumbukumbu</i> — records, memory</div>
+</footer>
+
+</div>
+</body></html>
