@@ -293,7 +293,7 @@ Bootstrap admin via `KUMBU_ADMIN_EMAIL` / `KUMBU_ADMIN_PASSWORD` or
 |-------|----------|
 | **v0.4a** — **shipped** | Metadata store; built-in users, Argon2id passwords, sessions, first-run bootstrap; **invitations (link-based)**; roles (Admin/Editor/Viewer); personal API tokens; all endpoints gated. Invite links use the SPA hash route `/#invite=<token>`. |
 | **v0.4b** — **shipped except OIDC** | Forward-auth mode (CIDR-guarded trusted proxies, auto-provisioning, optional groups→role header); audit log (`GET /api/audit` + management UI); login rate-limiting with per-account + per-IP exponential lockout; `/metrics` (gated). OIDC remains open — implement against a real IdP. |
-| **v0.5** | Scoped (per-team) access via injected selector; optional SMTP invites; TOTP 2FA for built-in accounts. |
+| **v0.5** — **scoped access shipped** | Scoped (per-team) access via injected selector — selectors-only kq on users, ANDed into search/tail/histogram and filtering apps/instances/values/resources; fail-closed on broken scopes. SMTP invites and TOTP remain open. |
 | **later** | Group→role mapping refinements; SCIM-style provisioning if demand warrants (kept out of core until then). |
 
 Auth stays **off by default** at every version — enabling it is a deliberate

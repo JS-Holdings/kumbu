@@ -145,7 +145,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 func userJSON(u meta.User) map[string]any {
 	return map[string]any{
 		"id": u.ID, "email": u.Email, "name": u.Name, "role": u.Role,
-		"disabled": u.Disabled, "created_at": u.CreatedAt.UnixMilli(),
+		"scope": u.Scope, "disabled": u.Disabled, "created_at": u.CreatedAt.UnixMilli(),
 	}
 }
 
@@ -244,9 +244,28 @@ func (s *Server) userPatch(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Role     *string
 		Disabled *bool
+		Scope    *string
 	}
 	if !decode(w, r, &in) {
 		return
+	}
+	if in.Scope != nil {
+		if err := ValidateScope(*in.Scope); err != nil {
+			writeJSON(w, 422, map[string]string{"error": err.Error()})
+			return
+		}
+		u, err := s.auth.Meta().UserByID(r.Context(), id)
+		if err != nil {
+			writeJSON(w, 422, map[string]string{"error": "user not found"})
+			return
+		}
+		u.Scope = *in.Scope
+		if err := s.auth.Meta().UpdateUser(r.Context(), u); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		s.auth.Audit(r.Context(), principal(r).User.Email, "scope_changed",
+			fmt.Sprintf("user %d → %q", id, *in.Scope), clientIP(r))
 	}
 	if in.Role != nil {
 		if err := s.auth.UpdateRole(r.Context(), id, *in.Role); err != nil {

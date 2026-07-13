@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jsholdings/kumbu/internal/alert"
 	"github.com/jsholdings/kumbu/internal/api"
 	"github.com/jsholdings/kumbu/internal/auth"
 	"github.com/jsholdings/kumbu/internal/config"
@@ -118,12 +119,18 @@ func run(cfgPath, listen string) error {
 		}
 		return ms
 	}))
+	// The metadata store holds alert rules (and auth data when enabled), so
+	// it opens regardless of auth mode.
+	ms, err := meta.Open(ctx, cfg.Auth.MetadataStore.DSN)
+	if err != nil {
+		return err
+	}
+	defer ms.Close()
+	opts = append(opts, api.WithAlerts(ms))
+	alerts := alert.NewRunner(ms, be)
+	go alerts.Run(ctx)
+
 	if cfg.Auth.Mode != "off" {
-		ms, err := meta.Open(ctx, cfg.Auth.MetadataStore.DSN)
-		if err != nil {
-			return err
-		}
-		defer ms.Close()
 		secure := cfg.Auth.Session.CookieSecure == nil || *cfg.Auth.Session.CookieSecure
 		acfg := auth.Config{
 			SessionTTL:   cfg.Auth.Session.TTL.D(),

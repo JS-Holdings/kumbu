@@ -126,6 +126,8 @@ kumbu-foundation/                   the Go module
     hub/                 live pub/sub, per-subscriber drop counter      [done]
     resources/           live CPU/mem snapshot per instance, aggregated
                          per app/host; never persisted (logs-only store) [done]
+    alert/               saved query → webhook: interval windows,
+                         threshold, cooldown, example lines in payload   [done]
     config/              YAML load/validate/defaults                    [done]
     meta/                control-plane store (users/invites/sessions/
                          tokens, own sqlite file — never the log store) [done]

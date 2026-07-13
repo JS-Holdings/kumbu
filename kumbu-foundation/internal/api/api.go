@@ -14,6 +14,7 @@ import (
 	"github.com/jsholdings/kumbu/internal/auth"
 	"github.com/jsholdings/kumbu/internal/hub"
 	"github.com/jsholdings/kumbu/internal/level"
+	"github.com/jsholdings/kumbu/internal/meta"
 	"github.com/jsholdings/kumbu/internal/query"
 	"github.com/jsholdings/kumbu/internal/resources"
 	"github.com/jsholdings/kumbu/internal/store"
@@ -40,6 +41,7 @@ type Server struct {
 	hostmgr HostManager
 	res     *resources.Store
 	auth    *auth.Service // nil = auth off (the default)
+	alerts  *meta.Store   // nil = alerting disabled
 	metrics func() []Metric
 	version string
 	mux     *http.ServeMux
@@ -92,6 +94,9 @@ func New(be store.Backend, opts ...Option) *Server {
 	s.routes()
 	if s.auth != nil {
 		s.authRoutes()
+	}
+	if s.alerts != nil {
+		s.alertRoutes()
 	}
 	s.handler = s.guard(s.mux)
 	return s
@@ -210,6 +215,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 422, map[string]any{"error": "bad query", "detail": err.Error()})
 		return
 	}
+	if !s.applyScope(r, &q) {
+		scopeDenied(w)
+		return
+	}
 	match, err := store.CompileMatcher(q)
 	if err != nil {
 		writeJSON(w, 422, map[string]any{"error": "bad query", "detail": err.Error()})
@@ -259,15 +268,34 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 }
 
 // resources reports the live CPU/mem snapshot aggregated per app and per
-// host. Empty (not an error) when no sampler runs or samples aged out.
+// host, filtered to the principal's scope. Empty (not an error) when no
+// sampler runs or samples aged out.
 func (s *Server) resources(w http.ResponseWriter, r *http.Request) {
 	if s.res == nil {
 		writeJSON(w, 200, map[string]any{"apps": []any{}, "hosts": []any{}, "enabled": false})
 		return
 	}
-	writeJSON(w, 200, map[string]any{
-		"apps": s.res.ByApp(), "hosts": s.res.ByHost(), "enabled": true,
-	})
+	scope, ok := s.scopeMatcher(r)
+	if !ok {
+		scopeDenied(w)
+		return
+	}
+	apps, hosts := s.res.ByApp(), s.res.ByHost()
+	if scope != nil {
+		apps = filterUsage(apps, func(k string) bool { return scope(store.LogEvent{App: k}) })
+		hosts = filterUsage(hosts, func(k string) bool { return scope(store.LogEvent{Host: k}) })
+	}
+	writeJSON(w, 200, map[string]any{"apps": apps, "hosts": hosts, "enabled": true})
+}
+
+func filterUsage(in []resources.Usage, keep func(string) bool) []resources.Usage {
+	out := in[:0]
+	for _, u := range in {
+		if keep(u.Key) {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 func (s *Server) labels(w http.ResponseWriter, r *http.Request) {
@@ -279,6 +307,11 @@ func (s *Server) labels(w http.ResponseWriter, r *http.Request) {
 func (s *Server) values(w http.ResponseWriter, r *http.Request) {
 	label := r.URL.Query().Get("label")
 	prefix := r.URL.Query().Get("q")
+	scope, okScope := s.scopeMatcher(r)
+	if !okScope {
+		scopeDenied(w)
+		return
+	}
 	var vals []string
 	switch label {
 	case "stream":
@@ -292,11 +325,16 @@ func (s *Server) values(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, a := range apps {
-			vals = append(vals, a.Key)
+			if appVisible(scope, a.Key, a.Hosts) {
+				vals = append(vals, a.Key)
+			}
 		}
 	case "host":
 		if s.hosts != nil {
 			for _, h := range s.hosts() {
+				if scope != nil && !scope(store.LogEvent{Host: h.Name}) {
+					continue
+				}
 				vals = append(vals, h.Name)
 			}
 		} else {
@@ -322,6 +360,9 @@ func (s *Server) values(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, in := range ins {
+			if scope != nil && !scope(store.LogEvent{App: in.App, Host: in.Host, Instance: in.ID, Name: in.Name}) {
+				continue
+			}
 			vals = append(vals, in.ID)
 		}
 	case "service":
@@ -340,6 +381,11 @@ func (s *Server) values(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
+	scope, ok := s.scopeMatcher(r)
+	if !ok {
+		scopeDenied(w)
+		return
+	}
 	apps, err := s.be.Apps(r.Context())
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
@@ -347,6 +393,9 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(apps))
 	for _, a := range apps {
+		if !appVisible(scope, a.Key, a.Hosts) {
+			continue
+		}
 		out = append(out, map[string]any{
 			"key": a.Key, "hosts": a.Hosts, "instances": a.Instances,
 			"first_seen": a.FirstSeen.UnixMilli(), "last_seen": a.LastSeen.UnixMilli(),
@@ -356,6 +405,11 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) instances(w http.ResponseWriter, r *http.Request) {
+	scope, ok := s.scopeMatcher(r)
+	if !ok {
+		scopeDenied(w)
+		return
+	}
 	ins, err := s.be.Instances(r.Context(), r.URL.Query().Get("app"), r.URL.Query().Get("host"))
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
@@ -363,6 +417,9 @@ func (s *Server) instances(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(ins))
 	for _, in := range ins {
+		if scope != nil && !scope(store.LogEvent{App: in.App, Host: in.Host, Instance: in.ID, Name: in.Name}) {
+			continue
+		}
 		out = append(out, map[string]any{"id": in.ID, "app": in.App, "host": in.Host, "name": in.Name,
 			"last_seen": in.LastSeen.UnixMilli()})
 	}
@@ -394,6 +451,10 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 				q.Cursor = &query.Cursor{TS: time.UnixMilli(ms), ID: id}
 			}
 		}
+	}
+	if !s.applyScope(r, &q) {
+		scopeDenied(w)
+		return
 	}
 	res, err := s.be.Search(r.Context(), q)
 	if err != nil {
@@ -445,6 +506,10 @@ func (s *Server) histogram(w http.ResponseWriter, r *http.Request) {
 		rng.From = rng.To.Add(-24 * time.Hour)
 	}
 	q.Range = rng
+	if !s.applyScope(r, &q) {
+		scopeDenied(w)
+		return
+	}
 
 	n := 60
 	if b, err := strconv.Atoi(v.Get("buckets")); err == nil && b >= 10 && b <= 240 {

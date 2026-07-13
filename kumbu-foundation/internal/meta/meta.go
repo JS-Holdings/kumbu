@@ -140,6 +140,19 @@ CREATE TABLE IF NOT EXISTS audit (
   action TEXT NOT NULL,
   detail TEXT NOT NULL DEFAULT '',
   ip     TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS alerts (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  name          TEXT NOT NULL,
+  query         TEXT NOT NULL DEFAULT '',
+  threshold     INTEGER NOT NULL DEFAULT 1,
+  interval_secs INTEGER NOT NULL DEFAULT 300,
+  webhook       TEXT NOT NULL DEFAULT '',
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  last_fired    INTEGER NOT NULL DEFAULT 0,
+  last_count    INTEGER NOT NULL DEFAULT 0,
+  created_by    TEXT NOT NULL DEFAULT '',
+  created_at    INTEGER NOT NULL
 )`)
 	if err != nil {
 		return fmt.Errorf("meta: migrate: %w", err)
@@ -474,6 +487,91 @@ func (s *Store) RevokeToken(ctx context.Context, userID, id int64) error {
 		return err
 	}
 	return affected(res)
+}
+
+// --- alerts (v0.5: saved query → webhook) ---
+
+// Alert fires its webhook when query matches >= Threshold lines within each
+// Interval window.
+type Alert struct {
+	ID        int64
+	Name      string
+	Query     string
+	Threshold int
+	Interval  time.Duration
+	Webhook   string
+	Enabled   bool
+	LastFired time.Time
+	LastCount int
+	CreatedBy string
+	CreatedAt time.Time
+}
+
+func (s *Store) CreateAlert(ctx context.Context, a Alert) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `
+INSERT INTO alerts (name, query, threshold, interval_secs, webhook, enabled, created_by, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.Name, a.Query, a.Threshold, int64(a.Interval.Seconds()), a.Webhook,
+		b2i(a.Enabled), a.CreatedBy, time.Now().UnixNano())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) Alerts(ctx context.Context) ([]Alert, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, name, query, threshold, interval_secs, webhook, enabled, last_fired, last_count, created_by, created_at
+FROM alerts ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Alert
+	for rows.Next() {
+		var a Alert
+		var secs, en, fired, created int64
+		if err := rows.Scan(&a.ID, &a.Name, &a.Query, &a.Threshold, &secs, &a.Webhook,
+			&en, &fired, &a.LastCount, &a.CreatedBy, &created); err != nil {
+			return nil, err
+		}
+		a.Interval = time.Duration(secs) * time.Second
+		a.Enabled = en != 0
+		if fired > 0 {
+			a.LastFired = time.Unix(0, fired)
+		}
+		a.CreatedAt = time.Unix(0, created)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) UpdateAlert(ctx context.Context, a Alert) error {
+	res, err := s.db.ExecContext(ctx, `
+UPDATE alerts SET name = ?, query = ?, threshold = ?, interval_secs = ?, webhook = ?, enabled = ?
+WHERE id = ?`,
+		a.Name, a.Query, a.Threshold, int64(a.Interval.Seconds()), a.Webhook, b2i(a.Enabled), a.ID)
+	if err != nil {
+		return err
+	}
+	return affected(res)
+}
+
+func (s *Store) DeleteAlert(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM alerts WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	return affected(res)
+}
+
+// MarkFired records a firing so the runner can enforce cooldown across
+// restarts.
+func (s *Store) MarkFired(ctx context.Context, id int64, count int) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE alerts SET last_fired = ?, last_count = ? WHERE id = ?`,
+		time.Now().UnixNano(), count, id)
+	return err
 }
 
 // --- helpers ---

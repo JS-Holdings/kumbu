@@ -893,8 +893,55 @@ async function renderAboutView(){
     <div class="card"><h2>sources</h2><div class="kv">${
       (h.sources||[]).map(s=>`<span class="k">${esc(s.name)}</span><span>${esc(s.address||'(local socket)')}</span>`).join('')||'<span class="k">none</span><span></span>'
     }</div></div>
+    <div class="card"><h2>alerts <small style="color:var(--dim2);font-weight:400">saved query → webhook, evaluated every window</small></h2>
+      <div id="al-list">…</div>
+      <div class="authrow">
+        <input id="al-name" placeholder="name" size="14">
+        <input id="al-q" placeholder='query: {app="api"} | level="error"' size="26">
+        <input id="al-thresh" type="number" value="5" min="1" style="width:64px" title="threshold (lines per window)">
+        <select id="al-int"><option value="60">1m</option><option value="300" selected>5m</option><option value="900">15m</option><option value="3600">1h</option></select>
+        <input id="al-hook" placeholder="webhook url (optional — logs only if empty)" size="28">
+        <button id="al-add" style="color:var(--teal)">+ add alert</button>
+        <span id="al-err" style="color:var(--err);font-size:12px"></span>
+      </div></div>
     <div id="authcards"></div>`;
+  renderAlerts();
   renderAuthCards();
+}
+
+async function renderAlerts(){
+  const list=$('al-list');
+  if(!list)return;
+  const d=await fetch('/api/alerts').then(r=>r.json()).catch(()=>({}));
+  list.innerHTML=(d.alerts||[]).map(a=>
+    `<div class="authrow">
+      <span style="min-width:120px">${esc(a.name)}</span>
+      <code style="color:var(--teal-d);font-size:11.5px">${esc(a.query)||'(all logs)'}</code>
+      <span class="k" style="color:var(--dim2)">≥${a.threshold} / ${a.interval_secs>=3600?a.interval_secs/3600+'h':a.interval_secs/60+'m'}</span>
+      <span class="k" style="color:${a.enabled?'var(--ok)':'var(--dim2)'}">${a.enabled?'on':'off'}</span>
+      ${a.last_fired?`<span class="k" style="color:var(--warn)">last fired ${new Date(a.last_fired).toLocaleString()} (${a.last_count})</span>`:''}
+      <button data-id="${a.id}" data-en="${a.enabled?0:1}" class="al-tog">${a.enabled?'disable':'enable'}</button>
+      <button data-id="${a.id}" class="al-rm" style="color:var(--err)">delete</button>
+    </div>`).join('')||'<span class="k" style="color:var(--dim2)">no alerts yet</span>';
+  for(const b of list.querySelectorAll('.al-tog'))b.onclick=async()=>{
+    await fetch('/api/alerts/'+b.dataset.id,{method:'PATCH',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({enabled:b.dataset.en==='1'})});
+    renderAlerts();
+  };
+  for(const b of list.querySelectorAll('.al-rm'))b.onclick=async()=>{
+    if(!confirm('delete this alert?'))return;
+    await fetch('/api/alerts/'+b.dataset.id,{method:'DELETE'});renderAlerts();
+  };
+  $('al-add').onclick=async()=>{
+    const r=await fetch('/api/alerts',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:$('al-name').value.trim(),query:$('al-q').value.trim(),
+        threshold:Number($('al-thresh').value),interval_secs:Number($('al-int').value),
+        webhook:$('al-hook').value.trim()})});
+    const d=await r.json();
+    if(!r.ok){$('al-err').textContent=d.error;return}
+    $('al-err').textContent='';$('al-name').value='';$('al-q').value='';$('al-hook').value='';
+    renderAlerts();
+  };
 }
 
 async function renderAuthCards(){
@@ -994,6 +1041,7 @@ async function renderAuthCards(){
     $('a-users').innerHTML=(d.users||[]).map(u=>
       `<div class="authrow"><span style="min-width:190px">${esc(u.email)}${u.id===me.id?' <span style="color:var(--teal-d)">(you)</span>':''}</span>
        <select data-id="${u.id}" class="a-role">${['viewer','editor','admin'].map(x=>`<option ${x===u.role?'selected':''}>${x}</option>`).join('')}</select>
+       <input data-id="${u.id}" class="a-scope" value="${esc(u.scope||'')}" placeholder='scope: {app=~"team-a/.*"} · empty = all' size="26" title="selectors-only kq — ANDed into every query this user runs">
        <button data-id="${u.id}" data-dis="${u.disabled?0:1}" class="a-dis" style="color:var(--warn)">${u.disabled?'enable':'disable'}</button>
        ${u.id!==me.id?`<button data-id="${u.id}" class="a-del" style="color:var(--err)">delete</button>`:''}</div>`).join('');
     const patch=async(id,body)=>{
@@ -1002,6 +1050,9 @@ async function renderAuthCards(){
       loadUsers();
     };
     for(const s of el.querySelectorAll('.a-role'))s.onchange=()=>patch(s.dataset.id,{role:s.value});
+    for(const i of el.querySelectorAll('.a-scope'))i.addEventListener('keydown',e=>{
+      if(e.key==='Enter')patch(i.dataset.id,{scope:i.value.trim()});
+    });
     for(const b of el.querySelectorAll('.a-dis'))b.onclick=()=>patch(b.dataset.id,{disabled:b.dataset.dis==='1'});
     for(const b of el.querySelectorAll('.a-del'))b.onclick=async()=>{
       if(!confirm('delete this account?'))return;
