@@ -1,0 +1,49 @@
+# kumbu — one-command deploy: collect this host's containers into /data.
+#
+#   docker compose -f deploy/compose.yaml up -d
+#
+# SECURITY: the Docker socket is root-equivalent and logs contain secrets.
+# Do not publish kumbu to the internet without auth (see kumbu.yml below) or
+# a reverse proxy. Prefer the socket-proxy variant further down.
+services:
+  kumbu:
+    image: ghcr.io/jsholdings/kumbu:latest
+    build: ..           # or build from source
+    ports:
+      - "127.0.0.1:8686:8686"
+    volumes:
+      - kumbu-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # The image runs as uid 10001; grant it the socket's group so it can read
+    # the daemon (on most Linux hosts that's the `docker` group's gid, often
+    # 0 on Docker Desktop):
+    group_add:
+      - "${DOCKER_GID:-0}"
+    restart: unless-stopped
+    # Enable auth by mounting a config:
+    #   volumes: [ ./kumbu.yml:/data/kumbu.yml:ro, ... ]
+    #   command: ["-config", "/data/kumbu.yml"]
+    #   environment: [ KUMBU_ADMIN_EMAIL=you@example.com, KUMBU_ADMIN_PASSWORD=… ]
+
+volumes:
+  kumbu-data:
+
+# --- hardened variant: docker-socket-proxy ---------------------------------
+# Whitelists only the endpoints kumbu needs; kumbu never touches the raw
+# socket. Swap the service definitions above for these:
+#
+#  socket-proxy:
+#    image: tecnativa/docker-socket-proxy
+#    environment:
+#      CONTAINERS: 1     # list/inspect/logs/stats
+#      EVENTS: 1
+#      PING: 1
+#    volumes:
+#      - /var/run/docker.sock:/var/run/docker.sock:ro
+#
+#  kumbu:
+#    image: ghcr.io/jsholdings/kumbu:latest
+#    ports: ["127.0.0.1:8686:8686"]
+#    volumes: [ kumbu-data:/data, ./kumbu.yml:/data/kumbu.yml:ro ]
+#    command: ["-config", "/data/kumbu.yml"]
+#    # kumbu.yml: hosts: [{ name: local, address: "tcp://socket-proxy:2375" }]

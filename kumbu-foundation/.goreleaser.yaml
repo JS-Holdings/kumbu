@@ -1,0 +1,41 @@
+version: 2
+project_name: kumbu
+
+builds:
+  - main: ./cmd/kumbu
+    binary: kumbu
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    name_template: "kumbu_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+dockers:
+  - image_templates: ["ghcr.io/jsholdings/kumbu:{{ .Version }}-amd64"]
+    use: buildx
+    build_flag_templates: ["--platform=linux/amd64", "--build-arg=VERSION={{ .Version }}"]
+  - image_templates: ["ghcr.io/jsholdings/kumbu:{{ .Version }}-arm64"]
+    use: buildx
+    goarch: arm64
+    build_flag_templates: ["--platform=linux/arm64", "--build-arg=VERSION={{ .Version }}"]
+
+docker_manifests:
+  - name_template: "ghcr.io/jsholdings/kumbu:{{ .Version }}"
+    image_templates:
+      - "ghcr.io/jsholdings/kumbu:{{ .Version }}-amd64"
+      - "ghcr.io/jsholdings/kumbu:{{ .Version }}-arm64"
+  - name_template: "ghcr.io/jsholdings/kumbu:latest"
+    image_templates:
+      - "ghcr.io/jsholdings/kumbu:{{ .Version }}-amd64"
+      - "ghcr.io/jsholdings/kumbu:{{ .Version }}-arm64"
+
+changelog:
+  use: github
+  sort: asc

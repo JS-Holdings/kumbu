@@ -1,0 +1,9 @@
+kumbu-bin
+kumbu
+*.db
+*.db-wal
+*.db-shm
+*.log
+kumbu-hosts.json
+Dockerfile
+.dockerignore

@@ -60,6 +60,7 @@ relevant one before changing code in that area; keep code and spec in sync
 All from `kumbu-foundation/`:
 
 ```bash
+make test / test-race / test-full / lint / build / docker   # the Makefile is canonical
 go test ./...            # unit + conformance
 go test -race ./...      # race detector (CI runs this)
 go test ./internal/query -run TestParse   # single test
