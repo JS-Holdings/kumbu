@@ -93,8 +93,11 @@ func (e *Engine) Run(ctx context.Context) error {
 	for {
 		select {
 		case ev := <-out:
+			if ev.Fields == nil {
+				ev.Fields = level.Fields(ev.Message)
+			}
 			if ev.Level == "" {
-				ev.Level = level.Detect(ev.Message)
+				ev.Level = level.DetectWith(ev.Message, ev.Fields)
 			}
 			e.hub.Publish(ev) // live first: the hub is off the write path
 			batch = append(batch, ev)

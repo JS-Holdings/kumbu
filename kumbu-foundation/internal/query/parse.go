@@ -52,11 +52,9 @@ func Parse(s string) (Query, error) {
 		return q, nil
 	}
 
-	lines, err := p.pipeline()
-	if err != nil {
+	if err := p.pipeline(&q); err != nil {
 		return q, err
 	}
-	q.Lines = append(q.Lines, lines...)
 	return q, nil
 }
 
@@ -78,9 +76,11 @@ func (p *parser) errf(pos int, f string, a ...any) error {
 	return &ParseError{Msg: fmt.Sprintf(f, a...), Pos: pos}
 }
 
-// startsLineOp reports whether the cursor is at a pipeline operator.
+// startsLineOp reports whether the cursor is at a pipeline stage: a line
+// filter, or a bare '|' opening a field stage. '|' is reserved by the
+// language, so bare text can never start with it.
 func (p *parser) startsLineOp() bool {
-	return p.hasPrefix("|=") || p.hasPrefix("|~") || p.hasPrefix("!=") || p.hasPrefix("!~")
+	return p.hasPrefix("|") || p.hasPrefix("!=") || p.hasPrefix("!~")
 }
 
 func (p *parser) hasPrefix(s string) bool {
@@ -165,13 +165,13 @@ func (p *parser) matchOp() (MatchOp, error) {
 	return 0, p.errf(p.pos, "expected one of = != =~ !~")
 }
 
-// pipeline parses zero or more `op "value"` line filters to end of input.
-func (p *parser) pipeline() ([]LineFilter, error) {
-	var lines []LineFilter
+// pipeline parses line filters (`|= "x"`) and field stages (`| key op value`,
+// `| json`) to end of input, appending onto q.
+func (p *parser) pipeline(q *Query) error {
 	for {
 		p.skipSpace()
 		if p.eof() {
-			return lines, nil
+			return nil
 		}
 		var op LineOp
 		switch {
@@ -183,17 +183,123 @@ func (p *parser) pipeline() ([]LineFilter, error) {
 			op = LineNotRegex
 		case p.hasPrefix("!="):
 			op = LineNotContains
+		case p.hasPrefix("|"): // bare pipe → structured field stage (v0.3)
+			p.pos++
+			if err := p.fieldStage(q); err != nil {
+				return err
+			}
+			continue
 		default:
-			return nil, p.errf(p.pos, "expected a line filter (|= != |~ !~)")
+			return p.errf(p.pos, "expected a line filter (|= != |~ !~) or field stage (| key op value)")
 		}
 		p.pos += 2
 		p.skipSpace()
 		val, err := p.quoted()
 		if err != nil {
-			return nil, err
+			return err
 		}
-		lines = append(lines, LineFilter{Op: op, Text: val})
+		q.Lines = append(q.Lines, LineFilter{Op: op, Text: val})
 	}
+}
+
+// fieldStage parses what follows a bare `|`:
+//
+//	json                    → no-op (fields are parsed at ingest; kept for
+//	                          LogQL familiarity)
+//	level="error"           → sugar for the indexed level LABEL
+//	key="value" | key!=…    → string field filter
+//	key>n >=n <n <=n        → numeric field filter
+func (p *parser) fieldStage(q *Query) error {
+	p.skipSpace()
+	start := p.pos
+	key := p.ident()
+	if key == "" {
+		return p.errf(start, "expected a field name after '|'")
+	}
+	p.skipSpace()
+	if key == "json" && (p.eof() || p.peek() == '|' || p.peek() == '!') {
+		return nil // parser stage marker; ingest already parsed the JSON
+	}
+	opStart := p.pos
+	var op FieldOp
+	switch {
+	case p.hasPrefix(">="):
+		op, p.pos = FieldGte, p.pos+2
+	case p.hasPrefix("<="):
+		op, p.pos = FieldLte, p.pos+2
+	case p.hasPrefix("!="):
+		op, p.pos = FieldNeq, p.pos+2
+	case p.hasPrefix(">"):
+		op, p.pos = FieldGt, p.pos+1
+	case p.hasPrefix("<"):
+		op, p.pos = FieldLt, p.pos+1
+	case p.hasPrefix("="):
+		op, p.pos = FieldEq, p.pos+1
+	default:
+		return p.errf(opStart, "expected one of = != > >= < <= after field %q", key)
+	}
+	p.skipSpace()
+
+	// level is an indexed label; `| level="error"` is sugar for it.
+	if key == "level" {
+		if op != FieldEq && op != FieldNeq {
+			return p.errf(opStart, "level supports only = and !=")
+		}
+		val, err := p.quoted()
+		if err != nil {
+			return err
+		}
+		mop := OpEq
+		if op == FieldNeq {
+			mop = OpNeq
+		}
+		q.Selectors = append(q.Selectors, Matcher{Label: LabelLevel, Op: mop, Value: val})
+		return nil
+	}
+
+	f := FieldFilter{Key: key, Op: op}
+	if !p.eof() && p.peek() == '"' {
+		if op != FieldEq && op != FieldNeq {
+			return p.errf(p.pos, "comparison operators need a number, not a string")
+		}
+		val, err := p.quoted()
+		if err != nil {
+			return err
+		}
+		f.Value = val
+	} else {
+		num, err := p.number()
+		if err != nil {
+			return err
+		}
+		f.Num, f.IsNum = num, true
+	}
+	q.Fields = append(q.Fields, f)
+	return nil
+}
+
+// number reads a float literal (optional sign, digits, optional fraction).
+func (p *parser) number() (float64, error) {
+	start := p.pos
+	if !p.eof() && (p.peek() == '-' || p.peek() == '+') {
+		p.pos++
+	}
+	for !p.eof() {
+		c := p.peek()
+		if (c >= '0' && c <= '9') || c == '.' {
+			p.pos++
+			continue
+		}
+		break
+	}
+	if p.pos == start {
+		return 0, p.errf(start, "expected a number or quoted string")
+	}
+	var f float64
+	if _, err := fmt.Sscanf(p.src[start:p.pos], "%g", &f); err != nil {
+		return 0, p.errf(start, "bad number %q", p.src[start:p.pos])
+	}
+	return f, nil
 }
 
 func (p *parser) ident() string {

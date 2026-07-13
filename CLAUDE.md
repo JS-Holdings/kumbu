@@ -154,6 +154,7 @@ paths in the specs.
 {app="shop-api"}                     label selectors: = != =~ !~
 {app=~"web.*", stream="stderr"}
 {level="error"}                      ingest-detected severity (fatal…trace)
+{app="api"} | json | status>=500     structured field filters (| key op value)
 {app="shop-api"} |= "timeout"        line filters: |= != |~ !~  (FTS / regex)
 {app="nginx"} |~ " 5\d\d "
 connection refused                   bare text → full-text search

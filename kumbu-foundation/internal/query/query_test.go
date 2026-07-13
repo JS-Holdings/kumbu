@@ -126,3 +126,46 @@ func itoa(n int64) string {
 	}
 	return string(b)
 }
+
+func TestParseFieldStages(t *testing.T) {
+	q, err := Parse(`{app="api"} | json | status>=500 | latency_ms>250 | region="eu" != "healthz"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Fields) != 3 {
+		t.Fatalf("fields want 3, got %+v", q.Fields)
+	}
+	if f := q.Fields[0]; f.Key != "status" || f.Op != FieldGte || !f.IsNum || f.Num != 500 {
+		t.Fatalf("status filter wrong: %+v", f)
+	}
+	if f := q.Fields[2]; f.Key != "region" || f.Op != FieldEq || f.IsNum || f.Value != "eu" {
+		t.Fatalf("region filter wrong: %+v", f)
+	}
+	if len(q.Lines) != 1 || q.Lines[0].Op != LineNotContains {
+		t.Fatalf("line filter after field stage lost: %+v", q.Lines)
+	}
+}
+
+func TestParseLevelSugar(t *testing.T) {
+	q, err := Parse(`{app="api"} | level="error"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(q.Fields) != 0 || len(q.Selectors) != 2 {
+		t.Fatalf("level sugar should become a selector: %+v", q)
+	}
+	if m := q.Selectors[1]; m.Label != LabelLevel || m.Op != OpEq || m.Value != "error" {
+		t.Fatalf("level matcher wrong: %+v", m)
+	}
+	if _, err := Parse(`| level>3`); err == nil {
+		t.Fatal("level comparison should be rejected")
+	}
+}
+
+func TestParseFieldErrors(t *testing.T) {
+	for _, bad := range []string{`| `, `| status`, `| status~5`, `| region>="eu"`, `| status>=`} {
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%q) should fail", bad)
+		}
+	}
+}

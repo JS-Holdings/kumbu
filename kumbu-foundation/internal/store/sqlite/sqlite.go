@@ -107,6 +107,8 @@ CREATE TABLE IF NOT EXISTS checkpoints (
 	2: `
 ALTER TABLE logs ADD COLUMN level TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_logs_level_ts ON logs(level, ts);`,
+	3: `
+ALTER TABLE logs ADD COLUMN fields TEXT NOT NULL DEFAULT '';`,
 }
 
 const ftsDDL = `
@@ -166,7 +168,7 @@ func (b *Backend) Caps() store.Capabilities {
 		FullText:       ft,
 		Regex:          true,
 		Histogram:      true,
-		Structured:     false, // v0.3
+		Structured:     true,
 		RetentionMode:  store.RetDelete,
 		PreferredBatch: 500,
 	}
@@ -187,8 +189,8 @@ func (b *Backend) WriteBatch(ctx context.Context, evs []store.LogEvent) error {
 	defer tx.Rollback()
 
 	insLog, err := tx.PrepareContext(ctx, `
-INSERT INTO logs (ts, host, app, service, instance, name, stream, level, message)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+INSERT INTO logs (ts, host, app, service, instance, name, stream, level, fields, message)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -209,7 +211,8 @@ ON CONFLICT (host, id) DO UPDATE SET
 	for _, e := range evs {
 		ns := e.Time.UnixNano()
 		if _, err := insLog.ExecContext(ctx,
-			ns, e.Host, e.App, e.Service, e.Instance, e.Name, e.Stream.String(), e.Level, e.Message); err != nil {
+			ns, e.Host, e.App, e.Service, e.Instance, e.Name, e.Stream.String(), e.Level,
+			store.MarshalFields(e.Fields), e.Message); err != nil {
 			return fmt.Errorf("sqlite: insert log: %w", err)
 		}
 		if e.Instance != "" {

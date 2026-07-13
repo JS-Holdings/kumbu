@@ -57,6 +57,10 @@ func CompileMatcher(q query.Query) (Matcher, error) {
 			preds = append(preds, func(e LogEvent) bool { return re.MatchString(e.Message) != neg })
 		}
 	}
+	for _, ff := range q.Fields {
+		ff := ff
+		preds = append(preds, func(e LogEvent) bool { return matchField(e.Fields, ff) })
+	}
 	return func(e LogEvent) bool {
 		for _, p := range preds {
 			if !p(e) {
@@ -65,6 +69,48 @@ func CompileMatcher(q query.Query) (Matcher, error) {
 		}
 		return true
 	}, nil
+}
+
+// matchField applies one structured filter. Semantics shared by every
+// backend: a missing field never matches; numeric ops only match JSON
+// numbers; string ops only match JSON strings.
+func matchField(fields map[string]any, f query.FieldFilter) bool {
+	v, ok := fields[f.Key]
+	if !ok {
+		return false
+	}
+	if f.IsNum {
+		n, ok := v.(float64) // encoding/json numbers
+		if !ok {
+			return false
+		}
+		switch f.Op {
+		case query.FieldEq:
+			return n == f.Num
+		case query.FieldNeq:
+			return n != f.Num
+		case query.FieldGt:
+			return n > f.Num
+		case query.FieldGte:
+			return n >= f.Num
+		case query.FieldLt:
+			return n < f.Num
+		case query.FieldLte:
+			return n <= f.Num
+		}
+		return false
+	}
+	s, ok := v.(string)
+	if !ok {
+		return false
+	}
+	switch f.Op {
+	case query.FieldEq:
+		return s == f.Value
+	case query.FieldNeq:
+		return s != f.Value
+	}
+	return false
 }
 
 func fieldGetter(l query.Label) (func(LogEvent) string, error) {

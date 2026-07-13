@@ -42,7 +42,7 @@ func (b *Backend) Caps() store.Capabilities {
 		FullText:       store.FTSubstring,
 		Regex:          true,
 		Histogram:      true,
-		Structured:     false,
+		Structured:     true,
 		RetentionMode:  store.RetDelete,
 		PreferredBatch: 1000,
 	}

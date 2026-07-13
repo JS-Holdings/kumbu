@@ -84,6 +84,24 @@ func (b *Backend) compile(q query.Query) (*compiled, error) {
 	if c.fts {
 		c.plan = append(c.plan, "tsv")
 	}
+	// Structured field filters — jsonb_typeof guards keep semantics identical
+	// to store.CompileMatcher: missing/wrong-typed fields never match.
+	for _, ff := range q.Fields {
+		if ff.IsNum {
+			key1, key2, val := c.p(ff.Key), c.p(ff.Key), c.p(ff.Num)
+			c.where = append(c.where, fmt.Sprintf(
+				"(CASE WHEN jsonb_typeof(fields->%s) = 'number' THEN (fields->>%s)::numeric END) %s %s",
+				key1, key2, fieldCmp(ff.Op), val))
+		} else {
+			key1, key2, val := c.p(ff.Key), c.p(ff.Key), c.p(ff.Value)
+			c.where = append(c.where, fmt.Sprintf(
+				"(CASE WHEN jsonb_typeof(fields->%s) = 'string' THEN fields->>%s END) %s %s",
+				key1, key2, fieldCmp(ff.Op), val))
+		}
+	}
+	if len(q.Fields) > 0 {
+		c.plan = append(c.plan, "fields")
+	}
 	for _, lf := range q.Lines {
 		if lf.Op == query.LineRegex || lf.Op == query.LineNotRegex {
 			c.plan = append(c.plan, "regex")
@@ -93,6 +111,23 @@ func (b *Backend) compile(q query.Query) (*compiled, error) {
 	return c, nil
 }
 
+func fieldCmp(op query.FieldOp) string {
+	switch op {
+	case query.FieldNeq:
+		return "<>"
+	case query.FieldGt:
+		return ">"
+	case query.FieldGte:
+		return ">="
+	case query.FieldLt:
+		return "<"
+	case query.FieldLte:
+		return "<="
+	default:
+		return "="
+	}
+}
+
 func (c *compiled) planTag() string {
 	if len(c.plan) == 0 {
 		return "latest"
@@ -100,7 +135,7 @@ func (c *compiled) planTag() string {
 	return strings.Join(c.plan, "+")
 }
 
-const selectCols = "id, ts, host, app, service, instance, name, stream, level, message"
+const selectCols = "id, ts, host, app, service, instance, name, stream, level, COALESCE(fields::text, ''), message"
 
 func (b *Backend) Search(ctx context.Context, q query.Query) (store.Result, error) {
 	start := time.Now()
@@ -140,10 +175,11 @@ func (b *Backend) Search(ctx context.Context, q query.Query) (store.Result, erro
 	for rows.Next() {
 		var e store.LogEvent
 		var ns int64
-		var stream string
-		if err := rows.Scan(&e.ID, &ns, &e.Host, &e.App, &e.Service, &e.Instance, &e.Name, &stream, &e.Level, &e.Message); err != nil {
+		var stream, fields string
+		if err := rows.Scan(&e.ID, &ns, &e.Host, &e.App, &e.Service, &e.Instance, &e.Name, &stream, &e.Level, &fields, &e.Message); err != nil {
 			return store.Result{}, err
 		}
+		e.Fields = store.UnmarshalFields(fields)
 		e.Time = time.Unix(0, ns).UTC()
 		if stream == "stderr" {
 			e.Stream = store.StreamStderr

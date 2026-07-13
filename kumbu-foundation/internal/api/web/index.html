@@ -279,6 +279,17 @@
       <input id="b-text" placeholder='text or pattern…'>
       <button class="add" id="b-add-line">+ add</button>
     </div>
+    <div class="rowb">
+      <span class="cap">field filter</span>
+      <input id="b-fkey" placeholder="json field (status, route, …)" style="min-width:150px">
+      <select id="b-fop">
+        <option value="=">=</option><option value="!=">≠</option>
+        <option value=">">&gt;</option><option value=">=">≥</option>
+        <option value="<">&lt;</option><option value="<=">≤</option>
+      </select>
+      <input id="b-fval" placeholder='value (500 or "eu")' style="min-width:120px">
+      <button class="add" id="b-add-field">+ add</button>
+    </div>
   </div>
 
   <div id="histo" title="log volume — drag to zoom"></div>
@@ -739,6 +750,15 @@ $('b-add-label').onclick=()=>{const v=$('b-value').value.trim();if(v){addMatcher
 $('b-value').addEventListener('keydown',e=>{if(e.key==='Enter')$('b-add-label').click()});
 $('b-add-line').onclick=()=>{const v=$('b-text').value.trim();if(v){addLine($('b-lineop').value,v);$('b-text').value=''}};
 $('b-text').addEventListener('keydown',e=>{if(e.key==='Enter')$('b-add-line').click()});
+$('b-add-field').onclick=()=>{
+  const k=$('b-fkey').value.trim(),op=$('b-fop').value;let v=$('b-fval').value.trim();
+  if(!k||!v)return;
+  const isNum=/^-?[0-9.]+$/.test(v.replace(/^"|"$/g,''));
+  if(!isNum&&!v.startsWith('"'))v=quoteVal(v);
+  $('q').value=($('q').value.trim()+` | ${k}${op}${isNum?v.replace(/^"|"$/g,''):v}`).trim();
+  $('b-fval').value='';stopLive();run();
+};
+$('b-fval').addEventListener('keydown',e=>{if(e.key==='Enter')$('b-add-field').click()});
 
 // --- views: logs / hosts / management (icon rail) ---
 let view='logs';

@@ -20,25 +20,38 @@ const scanCap = 256
 
 var keyword = regexp.MustCompile(`(?i)\b(FATAL|CRIT(?:ICAL)?|PANIC|ERROR|ERR|WARN(?:ING)?|INFO|NOTICE|DEBUG|TRACE)\b`)
 
+// Fields parses msg as a JSON object; nil when the line isn't structured.
+func Fields(msg string) map[string]any {
+	s := strings.TrimSpace(msg)
+	if !strings.HasPrefix(s, "{") {
+		return nil
+	}
+	var obj map[string]any
+	if json.Unmarshal([]byte(s), &obj) != nil {
+		return nil
+	}
+	return obj
+}
+
 // Detect returns the normalized level of msg, or "" when none is found.
 func Detect(msg string) string {
-	s := strings.TrimSpace(msg)
-	if strings.HasPrefix(s, "{") {
-		if lvl := fromJSON(s); lvl != "" {
-			return lvl
-		}
+	return DetectWith(msg, Fields(msg))
+}
+
+// DetectWith is Detect for callers that already parsed the fields (the
+// engine parses once and stamps both).
+func DetectWith(msg string, fields map[string]any) string {
+	if lvl := fromFields(fields); lvl != "" {
+		return lvl
 	}
+	s := strings.TrimSpace(msg)
 	if len(s) > scanCap {
 		s = s[:scanCap]
 	}
 	return normalize(keyword.FindString(s))
 }
 
-func fromJSON(s string) string {
-	var obj map[string]any
-	if json.Unmarshal([]byte(s), &obj) != nil {
-		return ""
-	}
+func fromFields(obj map[string]any) string {
 	for _, k := range []string{"level", "lvl", "severity"} {
 		if v, ok := obj[k].(string); ok {
 			return normalize(v)

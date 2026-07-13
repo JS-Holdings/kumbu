@@ -90,20 +90,21 @@ func (s *Server) routes() {
 }
 
 type logJSON struct {
-	ID       int64  `json:"id"`
-	TS       int64  `json:"ts"` // unix millis
-	Host     string `json:"host"`
-	App      string `json:"app"`
-	Service  string `json:"service,omitempty"`
-	Instance string `json:"instance"`
-	Name     string `json:"name"`
-	Stream   string `json:"stream"`
-	Level    string `json:"level,omitempty"`
-	Message  string `json:"message"`
+	ID       int64          `json:"id"`
+	TS       int64          `json:"ts"` // unix millis
+	Host     string         `json:"host"`
+	App      string         `json:"app"`
+	Service  string         `json:"service,omitempty"`
+	Instance string         `json:"instance"`
+	Name     string         `json:"name"`
+	Stream   string         `json:"stream"`
+	Level    string         `json:"level,omitempty"`
+	Fields   map[string]any `json:"fields,omitempty"`
+	Message  string         `json:"message"`
 }
 
 func toJSON(e store.LogEvent) logJSON {
-	return logJSON{e.ID, e.Time.UnixMilli(), e.Host, e.App, e.Service, e.Instance, e.Name, e.Stream.String(), e.Level, e.Message}
+	return logJSON{e.ID, e.Time.UnixMilli(), e.Host, e.App, e.Service, e.Instance, e.Name, e.Stream.String(), e.Level, e.Fields, e.Message}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

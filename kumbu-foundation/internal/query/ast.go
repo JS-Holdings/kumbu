@@ -65,6 +65,30 @@ type LineFilter struct {
 	Text string
 }
 
+// FieldOp is a structured-field filter operator (v0.3 pipeline stages).
+type FieldOp uint8
+
+const (
+	FieldEq  FieldOp = iota // | key="value"
+	FieldNeq                // | key!="value"
+	FieldGt                 // | key>n
+	FieldGte                // | key>=n
+	FieldLt                 // | key<n
+	FieldLte                // | key<=n
+)
+
+// FieldFilter matches a parsed JSON field. String ops compare Value; numeric
+// ops compare Num and only match fields that are JSON numbers. A missing
+// field never matches — != included (strict, so results can't silently
+// include unstructured lines).
+type FieldFilter struct {
+	Key   string
+	Op    FieldOp
+	Value string
+	Num   float64
+	IsNum bool
+}
+
 // Order controls result direction. Desc (newest first) is the default.
 type Order uint8
 
@@ -91,6 +115,7 @@ type TimeRange struct {
 type Query struct {
 	Selectors []Matcher
 	Lines     []LineFilter
+	Fields    []FieldFilter
 	Range     TimeRange
 	Order     Order
 	Limit     int

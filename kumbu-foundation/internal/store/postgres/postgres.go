@@ -55,7 +55,7 @@ func (b *Backend) Caps() store.Capabilities {
 		FullText:       store.FTNative,
 		Regex:          true,
 		Histogram:      true,
-		Structured:     false, // v0.3
+		Structured:     true,
 		RetentionMode:  store.RetPartition,
 		PreferredBatch: 2000,
 	}
@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   ts       bigint NOT NULL,
   PRIMARY KEY (host, instance)
 );`,
+	2: `
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS fields jsonb;`,
 }
 
 func (b *Backend) Migrate(ctx context.Context) error {
@@ -166,7 +168,7 @@ func (b *Backend) ensurePartitions(ctx context.Context, evs []store.LogEvent) er
 	return nil
 }
 
-var copyCols = []string{"ts", "host", "app", "service", "instance", "name", "stream", "level", "message"}
+var copyCols = []string{"ts", "host", "app", "service", "instance", "name", "stream", "level", "fields", "message"}
 
 func (b *Backend) WriteBatch(ctx context.Context, evs []store.LogEvent) error {
 	if len(evs) == 0 {
@@ -184,8 +186,12 @@ func (b *Backend) WriteBatch(ctx context.Context, evs []store.LogEvent) error {
 	_, err = tx.CopyFrom(ctx, pgx.Identifier{"logs"}, copyCols,
 		pgx.CopyFromSlice(len(evs), func(i int) ([]any, error) {
 			e := evs[i]
+			var fields any // nil → NULL for unstructured lines
+			if f := store.MarshalFields(e.Fields); f != "" {
+				fields = f
+			}
 			return []any{e.Time.UnixNano(), e.Host, e.App, e.Service, e.Instance,
-				e.Name, e.Stream.String(), e.Level, e.Message}, nil
+				e.Name, e.Stream.String(), e.Level, fields, e.Message}, nil
 		}))
 	if err != nil {
 		return fmt.Errorf("postgres: copy: %w", err)

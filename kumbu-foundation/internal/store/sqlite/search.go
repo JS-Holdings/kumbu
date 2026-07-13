@@ -124,6 +124,25 @@ func (b *Backend) compile(q query.Query) (*compiled, error) {
 	} else if len(pos)+len(neg) > 0 {
 		c.plan = append(c.plan, "like-fallback")
 	}
+
+	// (5) structured field filters — json_extract guarded by json_valid and
+	// json_type so unstructured rows and wrong-typed fields never match
+	// (matching store.CompileMatcher semantics exactly).
+	for _, ff := range q.Fields {
+		path := fieldPath(ff.Key)
+		if ff.IsNum {
+			expr := "(CASE WHEN json_valid(fields) AND json_type(fields, ?) IN ('integer','real') THEN json_extract(fields, ?) END)"
+			c.where = append(c.where, expr+" "+fieldCmp(ff.Op)+" ?")
+			c.args = append(c.args, path, path, ff.Num)
+		} else {
+			expr := "(CASE WHEN json_valid(fields) AND json_type(fields, ?) = 'text' THEN json_extract(fields, ?) END)"
+			c.where = append(c.where, expr+" "+fieldCmp(ff.Op)+" ?")
+			c.args = append(c.args, path, path, ff.Value)
+		}
+	}
+	if len(q.Fields) > 0 {
+		c.plan = append(c.plan, "fields")
+	}
 	for _, lf := range q.Lines {
 		if lf.Op == query.LineRegex || lf.Op == query.LineNotRegex {
 			c.plan = append(c.plan, "regex")
@@ -131,6 +150,32 @@ func (b *Backend) compile(q query.Query) (*compiled, error) {
 		}
 	}
 	return c, nil
+}
+
+// fieldPath builds the JSON path for a key, quoted so keys with dots or
+// special characters stay literal. Bound as a parameter, never interpolated.
+func fieldPath(key string) string {
+	key = strings.ReplaceAll(key, `\`, `\\`)
+	key = strings.ReplaceAll(key, `"`, `\"`)
+	return `$."` + key + `"`
+}
+
+// fieldCmp maps a FieldOp to its SQL comparator.
+func fieldCmp(op query.FieldOp) string {
+	switch op {
+	case query.FieldNeq:
+		return "<>"
+	case query.FieldGt:
+		return ">"
+	case query.FieldGte:
+		return ">="
+	case query.FieldLt:
+		return "<"
+	case query.FieldLte:
+		return "<="
+	default:
+		return "="
+	}
 }
 
 // ftsPhrase quotes user text as one FTS5 phrase (internal quotes doubled), so
@@ -152,7 +197,7 @@ func (c *compiled) planTag() string {
 	return strings.Join(c.plan, "+")
 }
 
-const selectCols = "id, ts, host, app, service, instance, name, stream, level, message"
+const selectCols = "id, ts, host, app, service, instance, name, stream, level, fields, message"
 
 func (b *Backend) Search(ctx context.Context, q query.Query) (store.Result, error) {
 	start := time.Now()
@@ -196,10 +241,11 @@ func (b *Backend) Search(ctx context.Context, q query.Query) (store.Result, erro
 	for rows.Next() {
 		var e store.LogEvent
 		var ns int64
-		var stream string
-		if err := rows.Scan(&e.ID, &ns, &e.Host, &e.App, &e.Service, &e.Instance, &e.Name, &stream, &e.Level, &e.Message); err != nil {
+		var stream, fields string
+		if err := rows.Scan(&e.ID, &ns, &e.Host, &e.App, &e.Service, &e.Instance, &e.Name, &stream, &e.Level, &fields, &e.Message); err != nil {
 			return store.Result{}, err
 		}
+		e.Fields = store.UnmarshalFields(fields)
 		e.Time = time.Unix(0, ns).UTC()
 		if stream == "stderr" {
 			e.Stream = store.StreamStderr

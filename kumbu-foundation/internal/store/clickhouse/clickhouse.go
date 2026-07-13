@@ -71,7 +71,7 @@ func (b *Backend) Caps() store.Capabilities {
 		FullText:       store.FTNative,
 		Regex:          true,
 		Histogram:      true,
-		Structured:     false, // v0.3
+		Structured:     true,
 		RetentionMode:  store.RetDelete,
 		PreferredBatch: 50000,
 	}
@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   instance String,
   ts       Int64
 ) ENGINE = ReplacingMergeTree(ts) ORDER BY (host, instance)`,
+	4: `
+ALTER TABLE logs ADD COLUMN IF NOT EXISTS fields String DEFAULT ''`,
 }
 
 func (b *Backend) Migrate(ctx context.Context) error {
@@ -141,7 +143,7 @@ func (b *Backend) WriteBatch(ctx context.Context, evs []store.LogEvent) error {
 		return nil
 	}
 	batch, err := b.conn.PrepareBatch(ctx,
-		`INSERT INTO logs (id, ts, host, app, service, instance, name, stream, level, message)`)
+		`INSERT INTO logs (id, ts, host, app, service, instance, name, stream, level, fields, message)`)
 	if err != nil {
 		return fmt.Errorf("clickhouse: prepare: %w", err)
 	}
@@ -153,7 +155,7 @@ func (b *Backend) WriteBatch(ctx context.Context, evs []store.LogEvent) error {
 		id := b.nextID.Add(1)
 		ns := e.Time.UnixNano()
 		if err := batch.Append(id, ns, e.Host, e.App, e.Service, e.Instance,
-			e.Name, e.Stream.String(), e.Level, e.Message); err != nil {
+			e.Name, e.Stream.String(), e.Level, store.MarshalFields(e.Fields), e.Message); err != nil {
 			return fmt.Errorf("clickhouse: append: %w", err)
 		}
 		if e.Instance == "" {

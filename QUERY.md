@@ -144,17 +144,24 @@ when they want to scope or combine.
 > `fatal|error|warn|info|debug|trace`, so `{level="error"}` works everywhere.
 > The general field filters below remain v0.3.
 
-### 3.4 Field filters (v0.3, structured logs)
+### 3.4 Field filters (structured logs — shipped)
 
-Once JSON log lines are parsed into `level` + `fields`:
+JSON log lines are parsed into `level` + `fields` at ingest:
 
 ```
 {app="api"} | level="error"
 {app="api"} | json | status>=500 | latency_ms>250
+{app="api"} | region="eu" | route!="/healthz"
 ```
 
-`level` is promoted to an indexed column; arbitrary fields query
-`json_extract(fields, '$.key')` (with expression indexes for hot keys).
+`level` is promoted to an indexed column (`| level=…` is sugar for the label);
+arbitrary fields compile per backend — `json_extract` (SQLite), `jsonb`
+operators with `jsonb_typeof` guards (Postgres), `JSONExtract*` with
+`JSONType` guards (ClickHouse) — all sharing one strict semantic: a missing
+or wrong-typed field never matches, `!=` included. `| json` is accepted as a
+no-op for LogQL familiarity. String values are quoted; numbers are bare and
+only match JSON numbers. Expression indexes for hot keys remain future
+tuning.
 
 ### 3.5 Familiarity map
 

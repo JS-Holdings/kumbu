@@ -43,7 +43,8 @@ type LogEvent struct {
 	Instance string // concrete container id — churns across restarts
 	Name     string
 	Stream   Stream
-	Level    string // normalized severity ("error", "warn", …) or "" — stamped at ingest
+	Level    string         // normalized severity ("error", "warn", …) or "" — stamped at ingest
+	Fields   map[string]any // parsed JSON object when the line is structured, else nil
 	Message  string
 }
 

@@ -215,6 +215,49 @@ func RunConformance(t *testing.T, open func() store.Backend) {
 		}
 	})
 
+	t.Run("Structured", func(t *testing.T) {
+		if !open().Caps().Structured {
+			t.Skip("backend has no structured field filtering")
+		}
+		b := open()
+		seed(b)
+		structured := []store.LogEvent{
+			{Time: base.Add(10 * time.Second), Host: "web-1", App: "shop-api", Instance: "bbb", Name: "shop-api-2",
+				Level: "error", Fields: map[string]any{"status": float64(502), "region": "eu", "route": "/checkout"},
+				Message: `{"level":"error","status":502,"region":"eu","route":"/checkout"}`},
+			{Time: base.Add(11 * time.Second), Host: "web-1", App: "shop-api", Instance: "bbb", Name: "shop-api-2",
+				Level: "info", Fields: map[string]any{"status": float64(200), "region": "us", "route": "/checkout"},
+				Message: `{"level":"info","status":200,"region":"us","route":"/checkout"}`},
+		}
+		if err := b.WriteBatch(ctx, structured); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(search(b, `{app="shop-api"} | status>=500`)); n != 1 {
+			t.Fatalf("status>=500 want 1, got %d", n)
+		}
+		if n := len(search(b, `| status<500`)); n != 1 {
+			t.Fatalf("status<500 want 1 (unstructured rows must not match), got %d", n)
+		}
+		if n := len(search(b, `| region="eu"`)); n != 1 {
+			t.Fatalf(`region="eu" want 1, got %d`, n)
+		}
+		if n := len(search(b, `| region!="eu"`)); n != 1 {
+			t.Fatalf(`region!="eu" want 1 (missing field must not match), got %d`, n)
+		}
+		if n := len(search(b, `| json | route="/checkout" | status=200`)); n != 1 {
+			t.Fatalf("combined field filters want 1, got %d", n)
+		}
+		// Roundtrip: fields come back out.
+		got := search(b, `| status>=500`)
+		if len(got) != 1 || got[0].Fields["region"] != "eu" {
+			t.Fatalf("fields did not roundtrip: %+v", got)
+		}
+		// Level sugar targets the label, not the fields.
+		if n := len(search(b, `{app="shop-api"} | level="error"`)); n != 2 {
+			t.Fatalf(`level sugar want 2 (fixture stderr row + structured row), got %d`, n)
+		}
+	})
+
 	t.Run("Derived", func(t *testing.T) {
 		b := open()
 		seed(b)
