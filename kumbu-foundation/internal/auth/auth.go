@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -47,12 +48,23 @@ type Config struct {
 	SessionTTL   time.Duration // default 168h
 	InviteTTL    time.Duration // default 72h
 	CookieSecure bool          // __Host- + Secure cookie (needs TLS or localhost)
+
+	// Forward-auth (AUTH.md section 10). When set, identity comes from
+	// UserHeader — but only from TrustedProxies; login/bootstrap are off.
+	ForwardProxies []*net.IPNet
+	UserHeader     string // e.g. X-Forwarded-Email
+	RoleHeader     string // optional; value containing a role name maps to it
+	DefaultRole    string // auto-provision role, default viewer
 }
+
+// Forward reports whether the service trusts a proxy for identity.
+func (s *Service) Forward() bool { return len(s.cfg.ForwardProxies) > 0 }
 
 // Service implements the flows over the metadata store.
 type Service struct {
 	m   *meta.Store
 	cfg Config
+	lim *limiter
 
 	bootstrapToken string // one-time, in-memory; "" once an admin exists
 }
@@ -74,7 +86,17 @@ func New(m *meta.Store, cfg Config) *Service {
 	if cfg.InviteTTL <= 0 {
 		cfg.InviteTTL = 72 * time.Hour
 	}
-	return &Service{m: m, cfg: cfg}
+	if cfg.DefaultRole == "" {
+		cfg.DefaultRole = RoleViewer
+	}
+	return &Service{m: m, cfg: cfg, lim: newLimiter()}
+}
+
+// Audit records a control-plane event; failures are logged, never fatal.
+func (s *Service) Audit(ctx context.Context, actor, action, detail, ip string) {
+	if err := s.m.Audit(ctx, meta.AuditEntry{Actor: actor, Action: action, Detail: detail, IP: ip}); err != nil {
+		log.Printf("kumbu: audit: %v", err)
+	}
 }
 
 // --- bootstrap (AUTH.md section 5) ---
@@ -147,14 +169,26 @@ func (s *Service) createUser(ctx context.Context, email, name, password, role st
 
 // --- sessions ---
 
-// Login verifies credentials and mints a session. The raw token goes to the
-// cookie; only its hash is stored.
-func (s *Service) Login(ctx context.Context, email, password string) (string, meta.User, error) {
-	u, err := s.m.UserByEmail(ctx, strings.TrimSpace(strings.ToLower(email)))
+// Login verifies credentials and mints a session, guarded by per-account and
+// per-IP lockout. The raw token goes to the cookie; only its hash is stored.
+func (s *Service) Login(ctx context.Context, email, password, ip string) (string, meta.User, error) {
+	email = strings.TrimSpace(strings.ToLower(email))
+	if err := s.lim.check("u:" + email); err != nil {
+		return "", meta.User{}, err
+	}
+	if err := s.lim.check("ip:" + ip); err != nil {
+		return "", meta.User{}, err
+	}
+	u, err := s.m.UserByEmail(ctx, email)
 	if err != nil || u.Disabled || u.PassHash == "" || !verifyPassword(password, u.PassHash) {
+		s.lim.fail("u:" + email)
+		s.lim.fail("ip:" + ip)
+		s.Audit(ctx, "", "login_failed", email, ip)
 		// One failure shape: no user-enumeration oracle.
 		return "", meta.User{}, errors.New("invalid email or password")
 	}
+	s.lim.ok("u:" + email)
+	s.lim.ok("ip:" + ip)
 	tok := newToken()
 	err = s.m.CreateSession(ctx, meta.Session{
 		TokenHash: hashToken(tok), UserID: u.ID,
@@ -163,6 +197,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, me
 	if err != nil {
 		return "", meta.User{}, err
 	}
+	s.Audit(ctx, u.Email, "login", "", ip)
 	return tok, u, nil
 }
 
@@ -170,10 +205,14 @@ func (s *Service) Logout(ctx context.Context, rawToken string) {
 	_ = s.m.DeleteSession(ctx, hashToken(rawToken))
 }
 
-// Authenticate resolves a request to a principal via bearer token or session
-// cookie.
+// Authenticate resolves a request to a principal: forward-auth headers (when
+// configured and the peer is a trusted proxy), else bearer token, else
+// session cookie.
 func (s *Service) Authenticate(r *http.Request) (*Principal, error) {
 	ctx := r.Context()
+	if s.Forward() {
+		return s.authenticateForward(r)
+	}
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		u, err := s.m.TokenUser(ctx, hashToken(strings.TrimPrefix(h, "Bearer ")))
 		if err != nil || u.Disabled {
@@ -189,6 +228,66 @@ func (s *Service) Authenticate(r *http.Request) (*Principal, error) {
 		return &Principal{User: u}, nil
 	}
 	return nil, ErrUnauthorized
+}
+
+// authenticateForward trusts the identity header — but only when the direct
+// peer is inside trusted_proxies; anything else is unauthenticated, which is
+// the whole guard against header spoofing (AUTH.md section 10). Unknown
+// emails are auto-provisioned with the default role (no password — they can
+// never log in directly).
+func (s *Service) authenticateForward(r *http.Request) (*Principal, error) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	trusted := false
+	for _, n := range s.cfg.ForwardProxies {
+		if ip != nil && n.Contains(ip) {
+			trusted = true
+			break
+		}
+	}
+	if !trusted {
+		return nil, ErrUnauthorized
+	}
+	email := strings.TrimSpace(strings.ToLower(r.Header.Get(s.cfg.UserHeader)))
+	if email == "" {
+		return nil, ErrUnauthorized
+	}
+	ctx := r.Context()
+	u, err := s.m.UserByEmail(ctx, email)
+	if errors.Is(err, meta.ErrNotFound) {
+		role := s.cfg.DefaultRole
+		if s.cfg.RoleHeader != "" {
+			if r := roleFromHeader(r.Header.Get(s.cfg.RoleHeader)); r != "" {
+				role = r
+			}
+		}
+		id, cerr := s.m.CreateUser(ctx, meta.User{Email: email, Role: role, CreatedAt: time.Now()})
+		if cerr != nil {
+			return nil, cerr
+		}
+		u, err = s.m.UserByID(ctx, id)
+		s.Audit(ctx, email, "provisioned", "via forward-auth, role "+role, host)
+	}
+	if err != nil || u.Disabled {
+		return nil, ErrUnauthorized
+	}
+	// The proxy is the authority — CSRF double-submit doesn't apply.
+	return &Principal{User: u, ViaToken: true}, nil
+}
+
+// roleFromHeader maps a groups-style header value to the strongest role it
+// names.
+func roleFromHeader(v string) string {
+	v = strings.ToLower(v)
+	for _, r := range []string{RoleAdmin, RoleEditor, RoleViewer} {
+		if strings.Contains(v, r) {
+			return r
+		}
+	}
+	return ""
 }
 
 // SetSessionCookies writes the session + CSRF cookies (CSRF is readable by

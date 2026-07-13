@@ -129,9 +129,10 @@ kumbu-foundation/                   the Go module
     config/              YAML load/validate/defaults                    [done]
     meta/                control-plane store (users/invites/sessions/
                          tokens, own sqlite file — never the log store) [done]
-    auth/                builtin mode: argon2id, hashed sessions+CSRF,
-                         bootstrap, invites, PATs, roles; gates all
-                         /api routes; oidc/forward/audit are v0.4b      [done]
+    auth/                builtin + forward modes: argon2id, hashed
+                         sessions+CSRF, bootstrap, invites, PATs, roles,
+                         login lockout, audit log; gates /api + /metrics;
+                         oidc still open                                 [done]
 ```
 
 DESIGN.md section 15 describes the *target* layout (module at repo root,

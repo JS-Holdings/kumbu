@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -95,23 +96,63 @@ func run(cfgPath, listen string) error {
 	}()
 
 	opts := []api.Option{api.WithHub(h), api.WithHostManager(mgr), api.WithVersion(version), api.WithResources(res)}
-	if cfg.Auth.Mode == "builtin" {
+	opts = append(opts, api.WithMetricsFunc(func() []api.Metric {
+		st := eng.Stats()
+		ms := []api.Metric{
+			{Name: "kumbu_ingest_lines_total", Help: "Log lines ingested since start.", Type: "counter", Value: float64(st.LinesTotal)},
+			{Name: "kumbu_store_batches_total", Help: "Batches written to the store.", Type: "counter", Value: float64(st.BatchesTotal)},
+			{Name: "kumbu_store_write_retries_total", Help: "WriteBatch retries (backpressure events).", Type: "counter", Value: float64(st.WriteRetries)},
+			{Name: "kumbu_store_queue_depth", Help: "Events waiting in the durable queue.", Type: "gauge", Value: float64(st.QueueLen)},
+			{Name: "kumbu_store_queue_capacity", Help: "Durable queue capacity.", Type: "gauge", Value: float64(st.QueueCap)},
+			{Name: "kumbu_live_subscribers", Help: "Active live-tail subscribers.", Type: "gauge", Value: float64(h.Subscribers())},
+			{Name: "kumbu_live_dropped_total", Help: "Live-tail lines dropped (per-subscriber overflow).", Type: "counter", Value: float64(h.Dropped())},
+		}
+		for _, hi := range mgr.List() {
+			v := 0.0
+			if hi.Connected {
+				v = 1
+			}
+			ms = append(ms,
+				api.Metric{Name: "kumbu_source_connected", Help: "1 when the source's Docker daemon is reachable.", Type: "gauge", Value: v, Labels: map[string]string{"host": hi.Name}},
+				api.Metric{Name: "kumbu_source_streams", Help: "Live log streams per source.", Type: "gauge", Value: float64(hi.Streams), Labels: map[string]string{"host": hi.Name}})
+		}
+		return ms
+	}))
+	if cfg.Auth.Mode != "off" {
 		ms, err := meta.Open(ctx, cfg.Auth.MetadataStore.DSN)
 		if err != nil {
 			return err
 		}
 		defer ms.Close()
 		secure := cfg.Auth.Session.CookieSecure == nil || *cfg.Auth.Session.CookieSecure
-		svc := auth.New(ms, auth.Config{
+		acfg := auth.Config{
 			SessionTTL:   cfg.Auth.Session.TTL.D(),
 			InviteTTL:    cfg.Auth.Invites.TTL.D(),
 			CookieSecure: secure,
-		})
-		if err := svc.Bootstrap(ctx, os.Getenv("KUMBU_ADMIN_EMAIL"), os.Getenv("KUMBU_ADMIN_PASSWORD")); err != nil {
-			return err
+		}
+		if cfg.Auth.Mode == "forward" {
+			for _, p := range cfg.Auth.Forward.TrustedProxies {
+				_, n, err := net.ParseCIDR(p)
+				if err != nil {
+					return err
+				}
+				acfg.ForwardProxies = append(acfg.ForwardProxies, n)
+			}
+			acfg.UserHeader = cfg.Auth.Forward.UserHeader
+			if acfg.UserHeader == "" {
+				acfg.UserHeader = "X-Forwarded-Email"
+			}
+			acfg.RoleHeader = cfg.Auth.Forward.RoleHeader
+			acfg.DefaultRole = cfg.Auth.Forward.DefaultRole
+		}
+		svc := auth.New(ms, acfg)
+		if cfg.Auth.Mode == "builtin" {
+			if err := svc.Bootstrap(ctx, os.Getenv("KUMBU_ADMIN_EMAIL"), os.Getenv("KUMBU_ADMIN_PASSWORD")); err != nil {
+				return err
+			}
 		}
 		opts = append(opts, api.WithAuth(svc))
-		log.Printf("kumbu: auth enabled (builtin, meta: %s)", cfg.Auth.MetadataStore.DSN)
+		log.Printf("kumbu: auth enabled (%s, meta: %s)", cfg.Auth.Mode, cfg.Auth.MetadataStore.DSN)
 	}
 
 	srv := &http.Server{

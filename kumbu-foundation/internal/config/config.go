@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"time"
 
@@ -32,10 +33,19 @@ type Config struct {
 // Auth configures optional authentication (AUTH.md section 13). Off by
 // default; v0.4a ships mode builtin (oidc/forward are v0.4b).
 type Auth struct {
-	Mode          string        `yaml:"mode"` // off (default) | builtin
+	Mode          string        `yaml:"mode"` // off (default) | builtin | forward
 	MetadataStore MetadataStore `yaml:"metadata_store"`
 	Session       Session       `yaml:"session"`
 	Invites       Invites       `yaml:"invites"`
+	Forward       Forward       `yaml:"forward"`
+}
+
+// Forward trusts a reverse proxy for identity (AUTH.md section 10).
+type Forward struct {
+	TrustedProxies []string `yaml:"trusted_proxies"` // REQUIRED CIDRs
+	UserHeader     string   `yaml:"user_header"`     // default X-Forwarded-Email
+	RoleHeader     string   `yaml:"role_header"`     // optional groups→role
+	DefaultRole    string   `yaml:"default_role"`    // default viewer
 }
 
 type MetadataStore struct {
@@ -181,6 +191,18 @@ func merge(base, in Config) Config {
 	if in.Auth.Invites.TTL != 0 {
 		out.Auth.Invites.TTL = in.Auth.Invites.TTL
 	}
+	if in.Auth.Forward.TrustedProxies != nil {
+		out.Auth.Forward.TrustedProxies = in.Auth.Forward.TrustedProxies
+	}
+	if in.Auth.Forward.UserHeader != "" {
+		out.Auth.Forward.UserHeader = in.Auth.Forward.UserHeader
+	}
+	if in.Auth.Forward.RoleHeader != "" {
+		out.Auth.Forward.RoleHeader = in.Auth.Forward.RoleHeader
+	}
+	if in.Auth.Forward.DefaultRole != "" {
+		out.Auth.Forward.DefaultRole = in.Auth.Forward.DefaultRole
+	}
 	return out
 }
 
@@ -201,18 +223,28 @@ func validate(c Config) error {
 		return fmt.Errorf("config: at least one host is required (use `hosts: [{name: local, address: \"\"}]`)")
 	}
 	switch c.Auth.Mode {
-	case "off", "builtin":
-	case "oidc", "forward":
-		return fmt.Errorf("config: auth.mode %q arrives in v0.4b — use off or builtin", c.Auth.Mode)
+	case "off", "builtin", "forward":
+	case "oidc":
+		return fmt.Errorf("config: auth.mode oidc is not implemented yet — use builtin or forward")
 	default:
-		return fmt.Errorf("config: unknown auth.mode %q (off | builtin)", c.Auth.Mode)
+		return fmt.Errorf("config: unknown auth.mode %q (off | builtin | forward)", c.Auth.Mode)
 	}
-	if c.Auth.Mode == "builtin" {
+	if c.Auth.Mode != "off" {
 		if c.Auth.MetadataStore.Driver != "sqlite" {
-			return fmt.Errorf("config: auth.metadata_store.driver %q — only sqlite in v0.4a", c.Auth.MetadataStore.Driver)
+			return fmt.Errorf("config: auth.metadata_store.driver %q — only sqlite for now", c.Auth.MetadataStore.Driver)
 		}
 		if c.Auth.MetadataStore.DSN == "" {
 			return fmt.Errorf("config: auth.metadata_store.dsn is required")
+		}
+	}
+	if c.Auth.Mode == "forward" {
+		if len(c.Auth.Forward.TrustedProxies) == 0 {
+			return fmt.Errorf("config: auth.forward.trusted_proxies is required — the CIDR allowlist is the spoofing guard")
+		}
+		for _, p := range c.Auth.Forward.TrustedProxies {
+			if _, _, err := net.ParseCIDR(p); err != nil {
+				return fmt.Errorf("config: auth.forward.trusted_proxies: bad CIDR %q", p)
+			}
 		}
 	}
 	seen := map[string]bool{}

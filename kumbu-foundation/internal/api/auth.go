@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -44,6 +46,7 @@ func adminAPI(method, path string) bool {
 	switch {
 	case strings.HasPrefix(path, "/api/users"),
 		strings.HasPrefix(path, "/api/invites") && path != "/api/invites/accept",
+		path == "/api/audit",
 		path == "/api/hosts" && method != http.MethodGet:
 		return true
 	}
@@ -55,8 +58,8 @@ func adminAPI(method, path string) bool {
 // cookie auth demand CSRF, admin routes demand the role.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.auth == nil || !strings.HasPrefix(r.URL.Path, "/api/") ||
-			publicAPI(r.Method, r.URL.Path) {
+		gated := strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/metrics"
+		if s.auth == nil || !gated || publicAPI(r.Method, r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -94,6 +97,41 @@ func (s *Server) authRoutes() {
 	s.mux.HandleFunc("GET /api/tokens", s.tokensList)
 	s.mux.HandleFunc("POST /api/tokens", s.tokenCreate)
 	s.mux.HandleFunc("DELETE /api/tokens/{id}", s.tokenRevoke)
+	s.mux.HandleFunc("GET /api/audit", s.auditList)
+}
+
+func ifStr(cond bool, a, b string) string {
+	if cond {
+		return a
+	}
+	return b
+}
+
+// auditList serves the newest control-plane events (admin).
+func (s *Server) auditList(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	entries, err := s.auth.Meta().AuditList(r.Context(), limit)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	out := make([]map[string]any, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, map[string]any{
+			"ts": e.Time.UnixMilli(), "actor": e.Actor, "action": e.Action,
+			"detail": e.Detail, "ip": e.IP,
+		})
+	}
+	writeJSON(w, 200, map[string]any{"audit": out})
+}
+
+// clientIP is the direct peer (rate-limit key + audit field).
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -118,7 +156,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	tok, u, err := s.auth.Login(r.Context(), in.Email, in.Password)
+	tok, u, err := s.auth.Login(r.Context(), in.Email, in.Password, clientIP(r))
 	if err != nil {
 		writeJSON(w, 401, map[string]string{"error": err.Error()})
 		return
@@ -169,10 +207,11 @@ func (s *Server) bootstrapCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Log the fresh admin straight in.
-	tok, _, err := s.auth.Login(r.Context(), in.Email, in.Password)
+	tok, _, err := s.auth.Login(r.Context(), in.Email, in.Password, clientIP(r))
 	if err == nil {
 		s.auth.SetSessionCookies(w, tok)
 	}
+	s.auth.Audit(r.Context(), in.Email, "bootstrap", "first admin created", clientIP(r))
 	writeJSON(w, 201, map[string]any{"user": userJSON(u)})
 }
 
@@ -214,12 +253,16 @@ func (s *Server) userPatch(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 422, map[string]string{"error": err.Error()})
 			return
 		}
+		s.auth.Audit(r.Context(), principal(r).User.Email, "role_changed",
+			fmt.Sprintf("user %d → %s", id, *in.Role), clientIP(r))
 	}
 	if in.Disabled != nil {
 		if err := s.auth.SetDisabled(r.Context(), id, *in.Disabled); err != nil {
 			writeJSON(w, 422, map[string]string{"error": err.Error()})
 			return
 		}
+		s.auth.Audit(r.Context(), principal(r).User.Email, "user_disabled",
+			fmt.Sprintf("user %d disabled=%v", id, *in.Disabled), clientIP(r))
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
@@ -238,6 +281,8 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}
+	s.auth.Audit(r.Context(), principal(r).User.Email, "user_deleted",
+		fmt.Sprintf("user %d", id), clientIP(r))
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -281,6 +326,8 @@ func (s *Server) inviteCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}
+	s.auth.Audit(r.Context(), principal(r).User.Email, "invite_created",
+		"role "+inv.Role+ifStr(inv.Email != "", ", pinned to "+inv.Email, ""), clientIP(r))
 	// The raw token appears exactly once — in this response, for the link.
 	writeJSON(w, 201, map[string]any{
 		"id": inv.ID, "token": tok, "role": inv.Role, "email": inv.Email,
@@ -311,10 +358,11 @@ func (s *Server) inviteAccept(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}
-	tok, _, err := s.auth.Login(r.Context(), in.Email, in.Password)
+	tok, _, err := s.auth.Login(r.Context(), in.Email, in.Password, clientIP(r))
 	if err == nil {
 		s.auth.SetSessionCookies(w, tok)
 	}
+	s.auth.Audit(r.Context(), u.Email, "invite_accepted", "role "+u.Role, clientIP(r))
 	writeJSON(w, 201, map[string]any{"user": userJSON(u)})
 }
 

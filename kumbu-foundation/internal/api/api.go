@@ -40,6 +40,7 @@ type Server struct {
 	hostmgr HostManager
 	res     *resources.Store
 	auth    *auth.Service // nil = auth off (the default)
+	metrics func() []Metric
 	version string
 	mux     *http.ServeMux
 	handler http.Handler
@@ -110,6 +111,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/query/validate", s.validate)
 	s.mux.HandleFunc("/api/query/labels", s.labels)
 	s.mux.HandleFunc("/api/query/values", s.values)
+	s.mux.HandleFunc("GET /metrics", s.metricsHandler)
 	sub, _ := fs.Sub(webFS, "web")
 	s.mux.Handle("/", http.FileServer(http.FS(sub)))
 }

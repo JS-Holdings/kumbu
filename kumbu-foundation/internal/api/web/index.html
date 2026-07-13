@@ -929,6 +929,8 @@ async function renderAuthCards(){
         <select id="a-invrole"><option value="viewer">viewer</option><option value="editor">editor</option><option value="admin">admin</option></select>
         <button id="a-invgo">+ create invite</button></div><div id="a-invnew"></div></div>`;
     html+=`<div class="card"><h2>users</h2><div id="a-users">…</div></div>`;
+    html+=`<div class="card"><h2>audit log <small style="color:var(--dim2);font-weight:400">newest first</small></h2>
+      <div id="a-audit" style="max-height:260px;overflow-y:auto;font-size:11.5px">…</div></div>`;
   }
   el.innerHTML=html;
 
@@ -1009,6 +1011,15 @@ async function renderAuthCards(){
     };
   };
   loadUsers();
+
+  const d=await fetch('/api/audit?limit=100').then(r=>r.json()).catch(()=>({}));
+  $('a-audit').innerHTML=(d.audit||[]).map(a=>
+    `<div class="authrow" style="margin:1px 0">
+      <span class="k" style="color:var(--dim2);min-width:130px">${new Date(a.ts).toLocaleString()}</span>
+      <span style="min-width:150px;color:${a.action.includes('fail')?'var(--err)':'var(--fg)'}">${esc(a.action)}</span>
+      <span style="min-width:160px">${esc(a.actor||'—')}</span>
+      <span class="k" style="color:var(--dim2)">${esc(a.detail)}${a.ip?' · '+esc(a.ip):''}</span>
+    </div>`).join('')||'<span style="color:var(--dim2)">no events yet</span>';
 }
 
 // --- auth screens ---

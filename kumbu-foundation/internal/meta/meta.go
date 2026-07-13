@@ -132,11 +132,59 @@ CREATE TABLE IF NOT EXISTS tokens (
   last_used  INTEGER NOT NULL DEFAULT 0,
   revoked_at INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id)`)
+CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
+CREATE TABLE IF NOT EXISTS audit (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts     INTEGER NOT NULL,
+  actor  TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  ip     TEXT NOT NULL DEFAULT ''
+)`)
 	if err != nil {
 		return fmt.Errorf("meta: migrate: %w", err)
 	}
 	return nil
+}
+
+// AuditEntry is one control-plane event (kumbu logging its own access).
+type AuditEntry struct {
+	ID     int64
+	Time   time.Time
+	Actor  string // email, or "" for anonymous (failed logins)
+	Action string // login, login_failed, invite_created, role_changed, …
+	Detail string
+	IP     string
+}
+
+func (s *Store) Audit(ctx context.Context, e AuditEntry) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO audit (ts, actor, action, detail, ip) VALUES (?, ?, ?, ?, ?)`,
+		time.Now().UnixNano(), e.Actor, e.Action, e.Detail, e.IP)
+	return err
+}
+
+func (s *Store) AuditList(ctx context.Context, limit int) ([]AuditEntry, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, ts, actor, action, detail, ip FROM audit ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuditEntry
+	for rows.Next() {
+		var e AuditEntry
+		var ts int64
+		if err := rows.Scan(&e.ID, &ts, &e.Actor, &e.Action, &e.Detail, &e.IP); err != nil {
+			return nil, err
+		}
+		e.Time = time.Unix(0, ts)
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 // --- users ---

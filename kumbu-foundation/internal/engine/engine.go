@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jsholdings/kumbu/internal/hub"
@@ -43,6 +44,30 @@ type Engine struct {
 	cancels map[string]context.CancelFunc // source name → stop
 	runCtx  context.Context               // nil until Run starts
 	wg      sync.WaitGroup
+
+	linesTotal   atomic.Int64
+	batchesTotal atomic.Int64
+	writeRetries atomic.Int64
+}
+
+// Stats is the observable pipeline state for /metrics (DESIGN.md section 12
+// — the backpressure behaviour made visible).
+type Stats struct {
+	LinesTotal   int64
+	BatchesTotal int64
+	WriteRetries int64
+	QueueLen     int
+	QueueCap     int
+}
+
+func (e *Engine) Stats() Stats {
+	return Stats{
+		LinesTotal:   e.linesTotal.Load(),
+		BatchesTotal: e.batchesTotal.Load(),
+		WriteRetries: e.writeRetries.Load(),
+		QueueLen:     len(e.out),
+		QueueCap:     cap(e.out),
+	}
 }
 
 func New(be store.Backend, h *hub.Hub, srcs []source.Source, cfg Config) *Engine {
@@ -158,6 +183,7 @@ func (e *Engine) Run(ctx context.Context) error {
 				ev.Level = level.DetectWith(ev.Message, ev.Fields)
 			}
 			e.hub.Publish(ev) // live first: the hub is off the write path
+			e.linesTotal.Add(1)
 			batch = append(batch, ev)
 			if len(batch) >= e.cfg.BatchSize {
 				flush(ctx)
@@ -192,8 +218,10 @@ func (e *Engine) writeBlocking(ctx context.Context, batch []store.LogEvent) {
 	for {
 		err := e.be.WriteBatch(ctx, batch)
 		if err == nil {
+			e.batchesTotal.Add(1)
 			break
 		}
+		e.writeRetries.Add(1)
 		log.Printf("kumbu: store: WriteBatch(%d) failed: %v (retrying in %s — blocking, not dropping)",
 			len(batch), err, backoff)
 		select {
