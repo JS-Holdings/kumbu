@@ -1,9 +1,9 @@
 # kumbu — Auth & User Management Design
 
-> Optional authentication that stays out of your way until you want it. Off by
-> default (localhost / reverse-proxy). Turn it on for self-contained users +
-> invitations with no new infrastructure. Delegate to your existing SSO when you
-> already run one.
+> Authentication is ON by default: logs contain secrets. First run creates the
+> admin (one-time bootstrap token or env credentials); invitations add everyone
+> else with no new infrastructure. Opt out (`auth: {mode: off}`) for localhost
+> or behind a trusted proxy; delegate to your SSO via forward-auth.
 
 Extends `DESIGN.md` §11 (security), §8 (API), §10 (config). Introduces a small
 **metadata store** distinct from the pluggable log backend (`STORAGE.md`).
@@ -21,8 +21,9 @@ Extends `DESIGN.md` §11 (security), §8 (API), §10 (config). Introduces a smal
 3. **Fits existing infrastructure.** Teams with SSO delegate to OIDC; teams
    behind Authelia / oauth2-proxy / Cloudflare Access / Tailscale use
    forward-auth. kumbu doesn't reinvent identity for them.
-4. **Off by default.** The single-user, localhost, "just run it" experience is
-   unchanged; auth is opt-in.
+4. **Secure by default, one screen of friction.** First run creates the admin;
+   `auth: {mode: off}` restores the zero-auth localhost experience for those
+   who want it.
 5. **Log-appropriate authorization.** Roles plus optional per-team visibility
    that reuses the query AST — a user's scope is just a selector ANDed into every
    query.
@@ -42,8 +43,8 @@ Extends `DESIGN.md` §11 (security), §8 (API), §10 (config). Introduces a smal
 
 | Mode | `auth.mode` | Identity source | Use when |
 |------|-------------|-----------------|----------|
-| **Off** | `off` (default) | none | localhost, or already behind a trusted proxy that handles auth. |
-| **Built-in** | `builtin` | kumbu's own users + passwords + invites | you want accounts and invites with no extra infrastructure. |
+| **Off** | `off` | none | localhost, or already behind a trusted proxy that handles auth. |
+| **Built-in** | `builtin` (default) | kumbu's own users + passwords + invites | the default: accounts and invites with no extra infrastructure. |
 | **OIDC** | `oidc` | external IdP (Google, GitHub, Okta, Keycloak, Entra…) | you already have SSO. |
 | **Forward** | `forward` | trusted reverse-proxy headers | you already run Authelia / oauth2-proxy / Access / Tailscale. |
 
@@ -296,6 +297,8 @@ Bootstrap admin via `KUMBU_ADMIN_EMAIL` / `KUMBU_ADMIN_PASSWORD` or
 | **v0.5** — **scoped access shipped** | Scoped (per-team) access via injected selector — selectors-only kq on users, ANDed into search/tail/histogram and filtering apps/instances/values/resources; fail-closed on broken scopes. SMTP invites and TOTP remain open. |
 | **later** | Group→role mapping refinements; SCIM-style provisioning if demand warrants (kept out of core until then). |
 
-Auth stays **off by default** at every version — enabling it is a deliberate
-choice, and the simplest useful form (built-in users + copy-link invites) needs
-nothing beyond the binary and a small local file.
+Since v1.1, auth is **on by default** (builtin + first-run bootstrap) — logs
+are secrets. Disabling it is the deliberate choice. The simplest form needs
+nothing beyond the binary and a small local file. Note: `cookie_secure`
+defaults to false so plain-HTTP LAN deployments can log in; set it true behind
+TLS to get `__Host-` Secure cookies.

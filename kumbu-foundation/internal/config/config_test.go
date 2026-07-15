@@ -32,6 +32,9 @@ func TestEmptyConfigIsLocalDefaults(t *testing.T) {
 		if c.Retention.D() != 168*time.Hour || c.BatchSize != 500 || c.BatchInterval.D() != 500*time.Millisecond {
 			t.Fatalf("default tuning wrong: %+v", c)
 		}
+		if c.Auth.Mode != "builtin" || c.Auth.MetadataStore.DSN != "kumbu-meta.db" {
+			t.Fatalf("auth must default ON (builtin): %+v", c.Auth)
+		}
 	}
 }
 

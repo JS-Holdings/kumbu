@@ -50,7 +50,9 @@ relevant one before changing code in that area; keep code and spec in sync
 5. **Capability honesty.** A backend returns `store.ErrUnsupported` for anything
    absent from its `Caps()` — never a wrong or partial result. Every backend must
    pass `storetest.RunConformance` for the capabilities it advertises.
-6. **Auth is off by default** and users/sessions/invites live in a separate small
+6. **Auth is ON by default** (builtin; first run bootstraps the admin via a
+   one-time token or `KUMBU_ADMIN_EMAIL`/`PASSWORD`; opt out with
+   `auth: {mode: off}`). Users/sessions/invites live in a separate small
    **metadata store** (SQLite default), never in the pluggable log backend.
 7. **Pure Go, no CGO** (`modernc.org/sqlite`, `pgx`, `clickhouse-go` are all
    pure Go). Keep it cross-compilable and static-image friendly.

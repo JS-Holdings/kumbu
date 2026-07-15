@@ -22,10 +22,12 @@ services:
     group_add:
       - "${DOCKER_GID:-0}"
     restart: unless-stopped
-    # Enable auth by mounting a config:
-    #   volumes: [ ./kumbu.yml:/data/kumbu.yml:ro, ... ]
-    #   command: ["-config", "/data/kumbu.yml"]
-    #   environment: [ KUMBU_ADMIN_EMAIL=you@example.com, KUMBU_ADMIN_PASSWORD=… ]
+    # Auth is ON by default. Either set the admin here, or check
+    # `docker compose logs kumbu` for the one-time bootstrap token and finish
+    # in the UI:
+    # environment:
+    #   - KUMBU_ADMIN_EMAIL=you@example.com
+    #   - KUMBU_ADMIN_PASSWORD=change-me-please
 
 volumes:
   kumbu-data:

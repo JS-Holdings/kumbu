@@ -131,7 +131,7 @@ func run(cfgPath, listen string) error {
 	go alerts.Run(ctx)
 
 	if cfg.Auth.Mode != "off" {
-		secure := cfg.Auth.Session.CookieSecure == nil || *cfg.Auth.Session.CookieSecure
+		secure := cfg.Auth.Session.CookieSecure != nil && *cfg.Auth.Session.CookieSecure
 		acfg := auth.Config{
 			SessionTTL:   cfg.Auth.Session.TTL.D(),
 			InviteTTL:    cfg.Auth.Invites.TTL.D(),

@@ -54,8 +54,11 @@ type MetadataStore struct {
 }
 
 type Session struct {
-	TTL          Duration `yaml:"ttl"`
-	CookieSecure *bool    `yaml:"cookie_secure"` // nil = true (localhost counts as a secure context)
+	TTL Duration `yaml:"ttl"`
+	// nil = false: self-hosted kumbu is often reached over plain http on a
+	// LAN, where Secure cookies would be silently dropped and login would
+	// loop. Set true when TLS terminates in front (enables __Host- cookies).
+	CookieSecure *bool `yaml:"cookie_secure"`
 }
 
 type Invites struct {
@@ -104,7 +107,10 @@ func Default() Config {
 		IdentityLabel: "kumbu.app",
 		Hosts:         []Host{{Name: "local", Address: ""}},
 		Auth: Auth{
-			Mode:          "off",
+			// Auth is ON by default: logs contain secrets. First run prints a
+			// one-time bootstrap token (or use KUMBU_ADMIN_EMAIL/PASSWORD).
+			// Opt out with `auth: { mode: off }` for localhost/proxy setups.
+			Mode:          "builtin",
 			MetadataStore: MetadataStore{Driver: "sqlite", DSN: "kumbu-meta.db"},
 			Session:       Session{TTL: Duration(168 * time.Hour)},
 			Invites:       Invites{TTL: Duration(72 * time.Hour)},

@@ -89,8 +89,8 @@ new lines over SSE.
   live CPU/memory per app and host.
 - **Alerts** — saved query + threshold + window → webhook, with example lines
   in the payload.
-- **Auth (optional, off by default)** — built-in users with Argon2id, link
-  invitations, roles (admin/editor/viewer), per-user **scoped access**
+- **Auth (on by default; first run creates the admin)** — built-in users with
+  Argon2id, link invitations, roles (admin/editor/viewer), per-user **scoped access**
   (`{app=~"team-a/.*"}` ANDed into every query), API tokens, audit log, login
   lockout; or forward-auth behind Authelia/oauth2-proxy/Tailscale.
 - **Ops** — Prometheus `/metrics`, graceful drain, retention windows,
@@ -98,15 +98,12 @@ new lines over SSE.
 
 ## Security — read this
 
-Logs contain secrets, and the Docker socket is root-equivalent.
-**Never expose an unauthenticated kumbu to the internet.** Bind to localhost,
-put a reverse proxy in front, or enable auth:
-
-```yaml
-# kumbu.yml
-auth:
-  mode: builtin        # first run prints a one-time bootstrap token
-```
+Logs contain secrets, and the Docker socket is root-equivalent. **Auth is on
+by default**: the first run prints a one-time bootstrap token to the logs
+(`docker logs kumbu`) and the UI walks you through creating the admin — or set
+`KUMBU_ADMIN_EMAIL` / `KUMBU_ADMIN_PASSWORD`. Behind TLS, set
+`auth: {session: {cookie_secure: true}}`. Only disable auth
+(`auth: {mode: off}`) on localhost or behind a trusted authenticating proxy.
 
 Prefer the [socket-proxy compose variant](kumbu-foundation/deploy/compose.yaml)
 so kumbu never touches the raw Docker socket.
@@ -125,7 +122,7 @@ hosts:
   - { name: local, address: "" }
   - { name: web-1, address: "ssh://deploy@10.0.0.11" }
 auth:
-  mode: off             # off | builtin | forward
+  mode: builtin         # builtin (default) | off | forward
 ```
 
 ## Design
