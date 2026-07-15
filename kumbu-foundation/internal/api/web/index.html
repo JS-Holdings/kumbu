@@ -12,7 +12,8 @@
   html,body{height:100%}
   body{margin:0;background:var(--bg);color:var(--fg);
     font:13px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-    display:grid;grid-template-columns:46px 236px 1fr;overflow:hidden}
+    display:grid;grid-template-columns:46px 236px 1fr;
+    grid-template-rows:100vh;height:100vh;overflow:hidden}
 
   /* ── icon rail (Kibana-style nav) ── */
   nav{background:#090c0f;border-right:1px solid var(--line);display:flex;
@@ -838,9 +839,12 @@ async function renderHostsView(){
   for(const inf of list){
     const h=byKey[inf.name];
     const pct=h&&h.mem_limit?Math.min(100,h.mem_bytes/h.mem_limit*100):0;
-    const state=inf.connected
+    let state=inf.connected
       ?`<span style="color:var(--ok)">● connected</span> · ${inf.streams||0} log streams`
       :`<span style="color:var(--err)">● disconnected</span>${inf.last_error?' — '+esc(inf.last_error):''}`;
+    if(!inf.connected&&(inf.last_error||'').includes('permission denied'))
+      state+=`<div style="color:var(--dim2);font-size:11.5px;margin-top:4px">kumbu runs unprivileged — grant it the socket's group:
+        <code style="color:var(--teal)">--group-add $(stat -c '%g' /var/run/docker.sock)</code> (compose: <code style="color:var(--teal)">group_add</code>)</div>`;
     const rm=inf.removable?`<button class="rmhost" data-name="${esc(inf.name)}"
       style="float:right;color:var(--err);border-color:var(--line)">remove</button>`:'';
     html+=`<div class="card">${rm}<h2>${esc(inf.name)}</h2>

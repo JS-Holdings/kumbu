@@ -41,11 +41,13 @@ your history, kumbu is the missing middle.
 ## Quick start
 
 ```bash
-# container (recommended)
+# container (recommended). kumbu runs unprivileged (uid 10001); --group-add
+# grants it the Docker socket's group — no sudo, no root container.
 docker run -d --name kumbu \
   -p 127.0.0.1:8686:8686 \
   -v kumbu-data:/data \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro --group-add 0 \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  --group-add $(stat -c '%g' /var/run/docker.sock) \
   ghcr.io/js-holdings/kumbu:latest
 
 # or compose (includes a hardened socket-proxy variant)

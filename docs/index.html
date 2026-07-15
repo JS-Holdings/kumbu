@@ -62,7 +62,8 @@
   <div class="term">
     <div class="bar"><i></i><i></i><i></i></div>
 <pre><span class="c">$</span> docker run -d -p 127.0.0.1:8686:8686 -v kumbu-data:/data \
-    -v /var/run/docker.sock:/var/run/docker.sock:ro --group-add 0 \
+    -v /var/run/docker.sock:/var/run/docker.sock:ro \
+    --group-add $(stat -c '%g' /var/run/docker.sock) \
     ghcr.io/js-holdings/kumbu:latest
 
 <span class="c">$</span> open http://localhost:8686   <span class="c"># your apps, searchable, live</span></pre>

@@ -14,9 +14,11 @@ services:
     volumes:
       - kumbu-data:/data
       - /var/run/docker.sock:/var/run/docker.sock:ro
-    # The image runs as uid 10001; grant it the socket's group so it can read
-    # the daemon (on most Linux hosts that's the `docker` group's gid, often
-    # 0 on Docker Desktop):
+    # The image runs as uid 10001; grant it the Docker socket's GROUP so it
+    # can read the daemon — no sudo, no root container. Start with:
+    #   DOCKER_GID=$(stat -c '%g' /var/run/docker.sock) docker compose up -d
+    # (the :-0 fallback only suits Docker Desktop, where the socket is
+    # group root inside the VM)
     group_add:
       - "${DOCKER_GID:-0}"
     restart: unless-stopped
