@@ -170,7 +170,7 @@
   .row.stderr .msg{color:#f2b5b0}
   .row.fresh{animation:flash .8s ease-out}
   @keyframes flash{from{background:#12303255}}
-  #older{display:none;margin:10px auto 14px;color:var(--dim)}
+  #older{display:none;margin:8px auto;color:var(--dim);flex:none}
   #older.show{display:block}
   .empty{color:var(--dim2);text-align:center;padding:40px 0}
   mark{background:#35c0c933;color:var(--teal)}
@@ -258,6 +258,7 @@
       <button id="clear" title="clear query">×</button>
       <div id="suggest" hidden></div>
     </div>
+    <button id="go" title="search (Enter)" style="color:var(--teal)">search</button>
     <button id="buildbtn" title="query builder">build</button>
     <div class="timewrap">
       <button id="timebtn">last 24h ▾</button>
@@ -314,8 +315,8 @@
 
   <div id="histo" title="log volume — drag to zoom"></div>
   <div id="htip" hidden></div>
+  <button id="older">load older ↑</button>
   <main id="out"></main>
-  <button id="older">load older ↓</button>
   <div id="status"></div>
   <div id="view-hosts" class="view" hidden></div>
   <div id="view-about" class="view" hidden></div>
@@ -351,7 +352,7 @@ const PRESETS=[['15m','last 15m'],['1h','last 1h'],['6h','last 6h'],['24h','last
 let range={since:'24h',until:'',label:'last 24h'};
 function toLocalInput(d){const p=n=>String(n).padStart(2,'0');
   return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`}
-function setRange(r){range=r;$('timebtn').textContent=r.label+' ▾';closeTimepop();stopLive();run()}
+function setRange(r){range=r;$('timebtn').textContent=r.label+' ▾';closeTimepop();refresh()}
 function renderQuick(){
   const el=$('quickranges');el.innerHTML='';
   for(const [v,label] of PRESETS){
@@ -381,22 +382,40 @@ function buildQuery(){
 }
 function term(q){return (q.match(/"([^"]+)"/)||[])[1]||(q.startsWith('{')?'':q)}
 function quoteVal(v){return '"'+v.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"'}
+const matcherRe=/([a-z_]+)\s*(=~|!~|!=|=)\s*"(?:[^"\\]|\\.)*"/g;
+// addMatcher REPLACES any existing matcher on the same label (so the builder
+// and badge clicks switch filters instead of stacking duplicates).
 function addMatcher(label,op,value){
   let q=$('q').value.trim();
   const m=`${label}${op}${quoteVal(value)}`;
   if(q.startsWith('{')){
     const i=q.indexOf('}');
-    const inner=q.slice(1,i).trim();
-    q=`{${inner?inner+', ':''}${m}}`+q.slice(i+1);
+    const kept=[...q.slice(1,i).matchAll(matcherRe)]
+      .filter(x=>x[1]!==label).map(x=>x[0]);
+    q=`{${[...kept,m].join(', ')}}`+q.slice(i+1);
   }else{
     q=`{${m}}`+(q?' '+q:'');
   }
-  $('q').value=q;stopLive();run();
+  $('q').value=q;refresh();
+}
+// removeMatcher drops the matcher on a label (empty selector disappears).
+function removeMatcher(label){
+  let q=$('q').value.trim();
+  if(!q.startsWith('{'))return;
+  const i=q.indexOf('}');
+  const kept=[...q.slice(1,i).matchAll(matcherRe)]
+    .filter(x=>x[1]!==label).map(x=>x[0]);
+  $('q').value=(kept.length?`{${kept.join(', ')}}`:'')+q.slice(i+1).trimEnd();
+  refresh();
+}
+function matcherValue(label){
+  const m=$('q').value.match(new RegExp(label+'\\s*=\\s*"((?:[^"\\\\]|\\\\.)*)"'));
+  return m?m[1].replace(/\\(.)/g,'$1'):null;
 }
 function addLine(op,text){
   if(!text)return;
   $('q').value=($('q').value.trim()+` ${op} ${quoteVal(text)}`).trim();
-  stopLive();run();
+  refresh();
 }
 
 // --- inline validation (red border while the query doesn't parse) ---
@@ -422,8 +441,8 @@ function render(e,t){
   const lvl=e.level?`<span class="lvl ${e.level}" title="level ${e.level} — click to filter">${LVL[e.level]||e.level}</span>`:'<span class="lvl"></span>';
   div.innerHTML=
     `<span class="t" title="${new Date(e.ts).toISOString()}">${fmtT(e.ts)}</span>`+lvl+
-    `<span class="badge" title="${esc(e.name)} · ${esc(e.instance.slice(0,12))} · ${esc(e.host)}" `+
-      `style="background:hsl(${hue(e.instance)} 68% 60%)">${esc(e.name||e.instance.slice(0,12))}</span>`+
+    `<span class="badge" title="${esc(e.name)} · ${esc(e.instance.slice(0,12))} · ${esc(e.host)} — click to isolate this container" `+
+      `style="background:hsl(${hue(e.instance)} 68% 60%);cursor:pointer">${esc(e.name||e.instance.slice(0,12))}</span>`+
     `<span class="msg">${hl(e.message,t)}</span>`+
     `<button class="copy" title="copy line">⧉</button>`;
   div.querySelector('.copy').onclick=ev=>{
@@ -432,10 +451,17 @@ function render(e,t){
       ev.target.textContent='✓';setTimeout(()=>ev.target.textContent='⧉',900);
     });
   };
+  // Badge click toggles single-container isolation.
+  div.querySelector('.badge').onclick=()=>{
+    if(matcherValue('instance')===e.instance)removeMatcher('instance');
+    else addMatcher('instance','=',e.instance);
+  };
   const lv=div.querySelector('.lvl');
   if(e.level&&lv)lv.onclick=()=>addMatcher('level','=',e.level);
   return div;
 }
+// atBottom: within a couple of rows of the end → keep following.
+function atBottom(el){return el.scrollHeight-el.scrollTop-el.clientHeight<48}
 // double-click a word in a message → pivot: search it across all apps
 $('out')?.addEventListener?.('dblclick',()=>{});
 document.addEventListener('dblclick',e=>{
@@ -539,7 +565,10 @@ async function run(){
   if(d.error){statsLine=`<span style="color:var(--err)">error: ${esc(d.error)} — ${esc(d.detail||'')}</span>`;refreshStatus();return}
   if(!d.logs.length)out.innerHTML='<div class="empty">no matches in this range</div>';
   rowsCache=d.logs;countLevels(d.logs,true);
-  for(const e of d.logs)out.appendChild(render(e,term(q)));
+  // Terminal order: the API returns newest-first; render reversed so oldest
+  // is up, newest is down, and park the viewport at the bottom.
+  for(let i=d.logs.length-1;i>=0;i--)out.appendChild(render(d.logs[i],term(q)));
+  out.scrollTop=out.scrollHeight;
   cursor=d.cursor||null;$('older').classList.toggle('show',!!cursor);
   const s=d.stats;
   statsLine=`<span><span class="k">lines</span> ${s.rows}</span><span><span class="k">took</span> ${s.elapsed_ms}ms</span>`+
@@ -558,31 +587,47 @@ $('older').onclick=async()=>{
   const d=await(await fetch(u)).json();
   const out=$('out');
   rowsCache.push(...(d.logs||[]));countLevels(d.logs||[]);
-  for(const e of d.logs||[])out.appendChild(render(e,term(q)));
+  // Older lines PREPEND above, keeping the current view anchored.
+  const before=out.scrollHeight;
+  for(const e of d.logs||[])out.prepend(render(e,term(q)));
+  out.scrollTop+=out.scrollHeight-before;
   cursor=d.cursor||null;$('older').classList.toggle('show',!!cursor);
   refreshStatus();
 };
 
-// --- live tail (SSE) ---
-let es=null,liveCount=0;
-function stopLive(){if(es){es.close();es=null;$('live').classList.remove('on')}}
-function toggleLive(){
-  if(es){stopLive();refreshStatus();return}
+// --- live tail (SSE) — following by default, terminal-style ---
+let es=null,liveCount=0,liveWanted=true;
+function stopLive(){if(es){es.close();es=null}$('live').classList.remove('on')}
+function startLive(){
+  stopLive();
   const {q,query}=buildQuery();
   const u=new URL('/api/stream',location);u.searchParams.set('query',query);
   es=new EventSource(u);liveCount=0;
   $('live').classList.add('on');
-  const out=$('out');out.querySelector('.empty')?.remove();
+  const out=$('out');
   es.onmessage=m=>{
     const e=JSON.parse(m.data);
+    out.querySelector('.empty')?.remove();
     rowsCache.unshift(e);countLevels([e]);
+    const follow=atBottom(out);
     const div=render(e,term(q));div.classList.add('fresh');
-    out.prepend(div);
-    while(out.childElementCount>2000)out.lastElementChild.remove();
+    out.appendChild(div);
+    while(out.childElementCount>2000)out.firstElementChild.remove();
+    if(follow)out.scrollTop=out.scrollHeight; // stick unless the user scrolled up
     liveCount++;statsLine=`<span><span class="k">live</span> <span class="teal">${liveCount} lines</span> since follow</span>`;
     refreshStatus();
   };
-  es.onerror=()=>stopLive();
+  es.onerror=()=>{if(es){es.close();es=null;$('live').classList.remove('on')}};
+}
+function toggleLive(){
+  liveWanted=!liveWanted;
+  if(liveWanted)startLive();else{stopLive();refreshStatus()}
+}
+// refresh = re-run the search and, if following, re-subscribe with the new query.
+async function refresh(){
+  hideSugs();stopLive();
+  await run();
+  if(liveWanted)startLive();
 }
 
 // --- sidebar: hosts + applications with live cpu/mem ---
@@ -594,13 +639,8 @@ function markActive(){
   for(const el of document.querySelectorAll('#apps .item'))el.classList.toggle('on',el.dataset.app===cur);
 }
 function toggleApp(key){
-  if(currentApp()===key){
-    $('q').value=$('q').value.replace(/\{[^}]*\}\s*/,'').trim();
-  }else{
-    const rest=$('q').value.replace(/\{[^}]*\}\s*/,'').trim();
-    $('q').value=`{app=${quoteVal(key)}}`+(rest?' '+rest:'');
-  }
-  stopLive();run();
+  if(currentApp()===key)removeMatcher('app');
+  else addMatcher('app','=',key); // other matchers (instance, level, …) survive
 }
 function renderSidebar(){
   const hostsEl=$('hosts');hostsEl.innerHTML='';
@@ -700,7 +740,7 @@ function sugContext(){
 }
 function hideSugs(){$('suggest').hidden=true;sugs=[];sugSel=-1}
 function showSugs(list){
-  sugs=list.slice(0,12);sugSel=sugs.length?0:-1;
+  sugs=list.slice(0,12);sugSel=-1; // nothing preselected: Enter searches, arrows/Tab pick
   const el=$('suggest');
   if(!sugs.length){hideSugs();return}
   el.innerHTML='';
@@ -759,14 +799,16 @@ $('q').addEventListener('keydown',e=>{
   if(!$('suggest').hidden&&sugs.length){
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){
       e.preventDefault();
-      sugSel=(sugSel+(e.key==='ArrowDown'?1:sugs.length-1))%sugs.length;
+      sugSel=sugSel<0?(e.key==='ArrowDown'?0:sugs.length-1)
+                     :(sugSel+(e.key==='ArrowDown'?1:sugs.length-1))%sugs.length;
       document.querySelectorAll('.sug').forEach((el,i)=>el.classList.toggle('sel',i===sugSel));
       return;
     }
-    if(e.key==='Tab'||e.key==='Enter'){e.preventDefault();acceptSug(sugs[sugSel]);return}
+    if(e.key==='Tab'){e.preventDefault();acceptSug(sugs[Math.max(sugSel,0)]);return}
+    if(e.key==='Enter'&&sugSel>=0){e.preventDefault();acceptSug(sugs[sugSel]);return}
     if(e.key==='Escape'){hideSugs();return}
   }
-  if(e.key==='Enter'){stopLive();run()}
+  if(e.key==='Enter'){refresh()}
 });
 
 // --- query builder ---
@@ -792,7 +834,7 @@ $('b-add-field').onclick=()=>{
   const isNum=/^-?[0-9.]+$/.test(v.replace(/^"|"$/g,''));
   if(!isNum&&!v.startsWith('"'))v=quoteVal(v);
   $('q').value=($('q').value.trim()+` | ${k}${op}${isNum?v.replace(/^"|"$/g,''):v}`).trim();
-  $('b-fval').value='';stopLive();run();
+  $('b-fval').value='';refresh();
 };
 $('b-fval').addEventListener('keydown',e=>{if(e.key==='Enter')$('b-add-field').click()});
 
@@ -1144,14 +1186,15 @@ async function initAuth(){
 }
 
 // --- wiring ---
-$('clear').onclick=()=>{$('q').value='';$('q').classList.remove('bad');hideSugs();stopLive();run();$('q').focus()};
-$('stream').onchange=()=>{stopLive();run()};
+$('clear').onclick=()=>{$('q').value='';$('q').classList.remove('bad');refresh();$('q').focus()};
+$('stream').onchange=()=>refresh();
+$('go').onclick=()=>refresh();
 $('live').onclick=toggleLive;
 
 initAuth().then(ok=>{
   if(ok===false)return;
   ungate();
-  run();refreshSidebar();fillValues();
+  refresh();refreshSidebar();fillValues();
   setInterval(refreshSidebar,5000);
 });
 </script>

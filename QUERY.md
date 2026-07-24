@@ -192,7 +192,8 @@ the time-brush obvious.
   `2026-07-12` / `2026-07-12 14:30`.
 
 Defaults: the **API** leaves range unbounded and relies on `ORDER BY ts DESC
-LIMIT n` for a fast "latest N"; the **UI** defaults the picker to *last 1h* with
+LIMIT n` for a fast "latest N" (the UI renders that window terminal-style —
+oldest up, newest down, following live); the **UI** defaults the picker with
 presets (5m / 15m / 1h / 6h / 24h / 7d / custom). An unbounded latest-N query is
 still fast because it's a descending index scan that stops at `limit` (§6).
 

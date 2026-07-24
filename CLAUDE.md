@@ -173,14 +173,16 @@ connection refused                   bare text → full-text search
 
 Time range is a **separate** param (like Grafana, not embedded in the language):
 `since`/`until` accept `now-2d`, `15m`, `now`, unix millis, or RFC3339/date.
-Default order is newest-first; the UI shows latest at the top.
+API default order is newest-first; the **UI is terminal-style** — oldest up,
+newest at the bottom, following live by default, load-older prepends on top.
 
 ## UI aesthetic
 
 Dark "signal instrumentation": bg `#0b0e11`, teal accent `#35c0c9`, stderr in red
 with a left rule. Signature element: each container instance gets a
 **deterministic hashed color badge** so instances stay visually trackable within
-one continuous app stream. Newest line on top. The embedded UI is a pure client
+one continuous app stream (click a badge to isolate that container). Terminal
+order: newest at the bottom, auto-follow. The embedded UI is a pure client
 of the HTTP API — nothing it does is privileged.
 
 ## Roadmap (see DESIGN.md section 19)
